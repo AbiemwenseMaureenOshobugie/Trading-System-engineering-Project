@@ -90,7 +90,12 @@ def test_f1_pre_fix_end_to_end_invalidation_trace(capsys):
     assert established_uptrend is True
     assert pre_fix_control is not None
     assert pre_fix_control.kind is SwingKind.LOW
-    assert pre_fix_control.timestamp == l_new
+    assert pre_fix_control.timestamp == l_new, (
+        f"pre-fix control mismatch; confirmed={[(x.swing.kind.value, x.swing.timestamp.isoformat(), str(x.swing.price), x.confirmed_at.isoformat()) for x in confirmed]}; "
+        f"admitted={[(x.swing.kind.value, x.swing.timestamp.isoformat(), str(x.swing.price)) for x in meaningful]}; "
+        f"records={[(x.swing_timestamp.isoformat(), x.swing_kind.value, x.classification.value if x.classification else None, x.supporting_opposite_swing.timestamp.isoformat() if x.supporting_opposite_swing else None) for x in admission.ledger.classification]}; "
+        f"events={admission.events}"
+    )
     assert pre_fix_control.price == Decimal("1.09960")
 
     by_origin = {item.swing.timestamp: item for item in confirmed}
