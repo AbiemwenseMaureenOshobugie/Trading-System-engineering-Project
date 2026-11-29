@@ -52,4 +52,4 @@ The post-fix result is a declared expectation, not a runtime claim. Round 2B is 
 
 ## Runtime validation
 
-Pending the GitHub Actions run for the F-3 regression test.
+GitHub Actions run [46296456364](https://github.com/AbiemwenseMaureenOshobugie/Trading-System-engineering-Project/actions/runs/46296456364) passed. The full test suite reported **343 passed, 1 skipped**. The F-3 pre-fix characterization confirms wick-only penetration does not invalidate the established DOWNTREND.
