@@ -342,3 +342,9 @@ For each fixture, review:
 7. For F-9, does the actual admission/replay implementation produce the expected final outcome without asserting an unsupported reconsideration event?
 
 **Approval record (2026-11-29):** Revision 3 is approved. It remains in force except where the approved Revision 3.1 amendment expressly replaces or clarifies it. Revision 3 plus Revision 3.1 constitutes the approved fixture-specification contract. No engine or test changes are authorized by this document.
+
+---
+
+## Supersession note — Revision 3.2
+
+**Added 2026-11-29.** The original F-1 and F-2 wording above is retained as part of the historical Revision 3 record. The F-1 and F-2 confirmation-structure, defect-description, and post-fix provisions identified in the [Revision 3.2 amendment](ms-0.1a-phase-b-round-2b-fixture-spec-amendment-3-2.md) are superseded by that amendment. Revision 3.1 remains in force for F-9 and F-11. The operative fixture contract is Revision 3 together with the scoped Revision 3.1 and Revision 3.2 amendments.
