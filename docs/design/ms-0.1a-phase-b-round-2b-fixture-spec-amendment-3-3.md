@@ -1,7 +1,7 @@
 # MS-0.1A Phase B Round 2B — Fixture Specification
 ## Revision 3.3 Amendment
 
-**Status:** Proposed document-only amendment for review.  
+**Status:** Approved document-only amendment.  
 **Date:** 2026-11-29  
 **Authority:** Approved Revision 3 fixture specification; approved Revision 3.1 and Revision 3.2 amendments; frozen Phase B design in PR #58; canonical MS-0.1A specification; Amendments 07 and 08.  
 **Scope:** Clarify the F-1 construction hint only.
@@ -37,7 +37,7 @@ The construction must satisfy **all** of the following:
    The boundary close is strictly above the old controlling LOW and strictly below the later HL's price.
 
 3. **Admissible HL support:**  
-   `L_new` must be classified as `HL` relative to `L_old`. Its selected supporting HIGH must itself be admitted and classified as `HH`. The resulting admission pair is `(HL, HH)`, which Amendment 07 permits. An `(LL, HH)` construction does not satisfy this condition.
+   `L_new` must be classified as `HL` relative to `L_old`. Its selected supporting HIGH must itself be admitted before `L_new` is confirmed and must classify as `HH` when `L_new` is classified. The resulting admission pair is `(HL, HH)`, which Amendment 07 permits. An `(LL, HH)` construction does not satisfy this condition.
 
 4. **No earlier invalidation of the old controlling LOW:**  
    No completed H1 candle close after `L_old` becomes controlling and before `B` may close below `L_old.price`. The boundary candle at `B` must be the first close in the fixture that tests the stated divergence.
