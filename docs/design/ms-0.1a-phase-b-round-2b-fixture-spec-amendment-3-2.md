@@ -42,7 +42,7 @@ F-1 remains a defect-exposing, end-to-end H1 candle fixture for the bullish inva
 ### Explicit exclusions
 
 F-1 must not:
-- require or construct a swing with `confirmed_at == B);
+- require or construct a swing with `confirmed_at == B`.
 - assert same-close confirmation handling;
 - assert an `assigned_at_close` ledger entry;
 - assert that a same-close confirmation is audit-only.
@@ -75,7 +75,7 @@ F-2 remains a defect-exposing, end-to-end H1 candle fixture for the bearish inva
 ### Explicit exclusions
 
 F-2 must not:
-- require or construct a swing with `confirmed_at == B);
+- require or construct a swing with `confirmed_at == B`.
 - assert same-close confirmation handling;
 - assert an `assigned_at_close` ledger entry;
 - assert that a same-close confirmation is audit-only.
