@@ -88,15 +88,15 @@ def make_record(
     for offset in range(gap_hours):
         t = start + timedelta(hours=3+offset)
         bars.append(_candle(
-            t, str(midpoint), str(midpoint+Decimal("0.001")),
-            str(midpoint-Decimal("0.001")), str(midpoint),
+            t, str(midpoint), str(midpoint+Decimal("0.005")),
+            str(midpoint-Decimal("0.005")), str(midpoint),
         ))
 
     opposing_start = start + timedelta(hours=3+gap_hours)
     if kind is SwingKind.HIGH:
         # A HIGH candidate is confirmed by a later close below an opposing LOW.
         bars.extend((
-            _candle(opposing_start, str(q+Decimal("0.010")), str(q+Decimal("0.009")), str(q+Decimal("0.008")), str(q+Decimal("0.010"))),
+            _candle(opposing_start, str(q+Decimal("0.008")), str(q+Decimal("0.009")), str(q+Decimal("0.008")), str(q+Decimal("0.0085"))),
             _candle(opposing_start+timedelta(hours=1), str(q+Decimal("0.008")), str(q+Decimal("0.009")), str(q), str(q+Decimal("0.007"))),
             _candle(opposing_start+timedelta(hours=2), str(q+Decimal("0.006")), str(q+Decimal("0.009")), str(q+Decimal("0.005")), str(q+Decimal("0.007"))),
             _candle(opposing_start+timedelta(hours=3), str(q+Decimal("0.001")), str(q+Decimal("0.004")), str(q-Decimal("0.004")), str(q-Decimal("0.002"))),
@@ -105,7 +105,7 @@ def make_record(
     else:
         # A LOW candidate is confirmed by a later close above an opposing HIGH.
         bars.extend((
-            _candle(opposing_start, str(q-Decimal("0.006")), str(q-Decimal("0.008")), str(q-Decimal("0.004")), str(q-Decimal("0.005"))),
+            _candle(opposing_start, str(q-Decimal("0.009")), str(q-Decimal("0.008")), str(q-Decimal("0.010")), str(q-Decimal("0.009"))),
             _candle(opposing_start+timedelta(hours=1), str(q-Decimal("0.008")), str(q), str(q-Decimal("0.009")), str(q-Decimal("0.007"))),
             _candle(opposing_start+timedelta(hours=2), str(q-Decimal("0.006")), str(q-Decimal("0.005")), str(q-Decimal("0.009")), str(q-Decimal("0.007"))),
             _candle(opposing_start+timedelta(hours=3), str(q-Decimal("0.001")), str(q+Decimal("0.004")), str(q-Decimal("0.004")), str(q+Decimal("0.002"))),
