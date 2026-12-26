@@ -81,6 +81,9 @@ def test_f7_first_replacement_high_uses_episode_a_reference_pre_fix(capsys):
     assert h6.swing.price == Decimal("1.10240")
     assert h6.confirmed_at == BASE + timedelta(hours=48)
     assert BASE + timedelta(hours=47) not in origins
+    # t48 is also deliberately not a HIGH candidate: otherwise it remains
+    # active across the boundary and blocks the fresh t53 HIGH candidate.
+    assert BASE + timedelta(hours=48) not in origins
 
     admission = engine._meaningful_swings(confirmed)
     meaningful = list(admission.ledger.admitted)
