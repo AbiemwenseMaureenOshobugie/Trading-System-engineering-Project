@@ -1,9 +1,10 @@
-"""F-7 pre-Round-2B trace: replacement-episode bootstrap contamination.
+"""F-7 complete Episode B pre-Round-2B characterization.
 
-This first characterization slice isolates the primary approved observable:
-the first post-boundary HIGH is classified against Episode A's H6 by the
-whole-history admission pass. It does not claim that the full Episode B
-LH/LL sequence or post-fix replay is implemented.
+This is an end-to-end H1 candle fixture. It records the whole-history
+contamination across Episode B's first HIGH and first LOW, then verifies
+that the later B-only LH/LL sequence is sufficient for a bearish regime
+under the pre-Round-2B implementation. The post-fix declaration is recorded
+as the required contract but is not asserted until Round 2B exists.
 """
 
 import csv
@@ -39,20 +40,23 @@ def read_candles(path: Path) -> list[MarketCandle]:
                     high=Decimal(row["high"]),
                     low=Decimal(row["low"]),
                     close=Decimal(row["close"]),
-                    source="F-7-replacement-episode",
+                    source="F-7-complete-episode-b",
                 )
             )
     return result
 
 
-def test_f7_first_replacement_high_uses_episode_a_reference_pre_fix(capsys):
+def test_f7_complete_episode_b_pre_fix_contamination_and_downtrend(capsys):
     backbone = read_candles(FIXTURES / "f1_t0_t41_backbone.csv")
     tail = read_candles(FIXTURES / "f7_t42_t60_tail.csv")
     candles = backbone + tail
     assert [c.timestamp_open for c in candles] == sorted(c.timestamp_open for c in candles)
 
     engine = H1MarketStructureEngine()
-    boundary_candle = next(c for c in tail if c.timestamp_open == BASE + timedelta(hours=49))
+    boundary_candle = next(
+        c for c in tail
+        if c.timestamp_open == BASE + timedelta(hours=49)
+    )
     boundary = boundary_candle.timestamp_close
     l5 = backbone[36]
 
@@ -72,8 +76,8 @@ def test_f7_first_replacement_high_uses_episode_a_reference_pre_fix(capsys):
     confirmation_events = []
     confirmed = engine._confirm_candidates(eligible, candidates, confirmation_events)
 
-    # The t47 low is deliberately not a local LOW candidate. H6 at t43 is
-    # confirmed at t47; no origin-before-boundary LOW is carried into B.
+    # Episode A's H6 is confirmed before the invalidation boundary. The
+    # replacement Episode B's first HIGH is confirmed strictly afterwards.
     origins = {item.swing.timestamp: item for item in confirmed}
     h6_origin = BASE + timedelta(hours=43)
     h6 = origins[h6_origin]
@@ -81,69 +85,146 @@ def test_f7_first_replacement_high_uses_episode_a_reference_pre_fix(capsys):
     assert h6.swing.price == Decimal("1.10240")
     assert h6.confirmed_at == BASE + timedelta(hours=48)
     assert BASE + timedelta(hours=47) not in origins
-    # t48 is also deliberately not a HIGH candidate: otherwise it remains
-    # active across the boundary and blocks the fresh t53 HIGH candidate.
     assert BASE + timedelta(hours=48) not in origins
 
     admission = engine._meaningful_swings(confirmed)
     meaningful = list(admission.ledger.admitted)
     labels = engine._relationship_labels(meaningful)
-    up, control = engine._trend_status("UP", meaningful, labels)
-    assert up is True
-    assert control is not None
-    assert control.kind is SwingKind.LOW
-    assert control.timestamp == l5.timestamp_open
-    assert control.price == Decimal("1.09940")
+    up, up_control = engine._trend_status("UP", meaningful, labels)
+    down, down_control = engine._trend_status("DOWN", meaningful, labels)
 
-    first_invalidation = engine._first_invalidation_timestamp(eligible, control)
+    assert up is True
+    assert up_control is not None
+    assert up_control.kind is SwingKind.LOW
+    assert up_control.timestamp == l5.timestamp_open
+    assert up_control.price == Decimal("1.09940")
+
+    first_invalidation = engine._first_invalidation_timestamp(eligible, up_control)
     assert boundary_candle.close == Decimal("1.09920")
-    assert boundary_candle.close < control.price
+    assert boundary_candle.close < up_control.price
     assert first_invalidation == boundary
 
     records = {r.swing_timestamp: r for r in admission.ledger.classification}
-    replacement_highs = [
-        item for item in confirmed
-        if item.swing.kind is SwingKind.HIGH
-        and item.swing.timestamp > boundary
-        and item.confirmed_at > boundary
-    ]
-    assert replacement_highs, (
-        "No confirmed Episode B HIGH; confirmed="
-        f"{[(x.swing.kind.value, x.swing.timestamp.isoformat(), str(x.swing.price), x.confirmed_at.isoformat()) for x in confirmed]}"
+    admitted_by_ts = {x.swing.timestamp: x for x in admission.ledger.admitted}
+
+    b_highs = sorted(
+        (x for x in confirmed
+         if x.swing.kind is SwingKind.HIGH
+         and x.swing.timestamp > boundary
+         and x.confirmed_at > boundary),
+        key=lambda x: x.swing.timestamp,
     )
-    first_b_high = min(replacement_highs, key=lambda x: x.confirmed_at)
-    high_record = records[first_b_high.swing.timestamp]
-    h6_candle = next(c for c in candles if c.timestamp_open == h6.swing.timestamp)
-    h6_zone_floor = max(h6_candle.open, h6_candle.close)
-    assert first_b_high.swing.timestamp == BASE + timedelta(hours=53)
-    assert first_b_high.swing.price == Decimal("1.10180")
-    # The Episode B HIGH zone must sit wholly below H6's zone; otherwise
-    # the engine correctly labels the overlap EQ_HIGH rather than LH.
-    assert first_b_high.swing.price < h6_zone_floor
-    assert high_record.classification is SwingClassification.LH
-    assert high_record.reference_timestamp == h6.swing.timestamp
+    b_lows = sorted(
+        (x for x in confirmed
+         if x.swing.kind is SwingKind.LOW
+         and x.swing.timestamp > boundary
+         and x.confirmed_at > boundary),
+        key=lambda x: x.swing.timestamp,
+    )
 
-    support = high_record.supporting_opposite_swing
-    down, down_control = engine._trend_status("DOWN", meaningful, labels)
+    assert [(x.swing.timestamp, x.swing.price) for x in b_highs] == [
+        (BASE + timedelta(hours=53), Decimal("1.10180")),
+        (BASE + timedelta(hours=66), Decimal("1.10070")),
+        (BASE + timedelta(hours=74), Decimal("1.10010")),
+    ]
+    assert [(x.swing.timestamp, x.swing.price) for x in b_lows] == [
+        (BASE + timedelta(hours=60), Decimal("1.09750")),
+        (BASE + timedelta(hours=71), Decimal("1.09650")),
+        (BASE + timedelta(hours=80), Decimal("1.09500")),
+    ]
 
-    print("\nF-7 PRE-FIX RUNTIME TRACE")
-    print("Episode A controlling HL:", control.timestamp.isoformat(), control.price)
-    print("boundary B:", boundary.isoformat(), "close", boundary_candle.close)
+    first_b_high, second_b_high, third_b_high = b_highs
+    first_b_low, second_b_low, third_b_low = b_lows
+
+    # Whole-history contamination: the first B HIGH is compared with A's H6,
+    # and the first B LOW is compared with A's L5.
+    first_high_record = records[first_b_high.swing.timestamp]
+    assert first_high_record.classification is SwingClassification.LH
+    assert first_high_record.reference_timestamp == h6.swing.timestamp
+    assert first_high_record.is_bootstrap is False
+
+    first_low_record = records[first_b_low.swing.timestamp]
+    assert first_low_record.classification is SwingClassification.LL
+    assert first_low_record.reference_timestamp == l5.timestamp_open
+    assert first_low_record.is_bootstrap is False
+
+    # Later B swings compare with their immediately preceding admitted
+    # same-kind B swing, not with Episode A.
+    expected_relationships = (
+        (second_b_high, SwingClassification.LH, first_b_high.swing.timestamp),
+        (third_b_high, SwingClassification.LH, second_b_high.swing.timestamp),
+        (second_b_low, SwingClassification.LL, first_b_low.swing.timestamp),
+        (third_b_low, SwingClassification.LL, second_b_low.swing.timestamp),
+    )
+    for swing, classification, reference_timestamp in expected_relationships:
+        record = records[swing.swing.timestamp]
+        assert record.classification is classification
+        assert record.reference_timestamp == reference_timestamp
+        assert record.is_bootstrap is False
+
+    # Each later swing is admitted with the expected opposite-kind support.
+    expected_supports = (
+        (second_b_high, first_b_low),
+        (second_b_low, second_b_high),
+        (third_b_high, second_b_low),
+        (third_b_low, third_b_high),
+    )
+    for swing, supporting in expected_supports:
+        record = records[swing.swing.timestamp]
+        assert record.supporting_opposite_swing == supporting.swing
+        assert swing.swing.timestamp in admitted_by_ts
+
+    assert down is True
+    assert down_control is not None
+    assert down_control.kind is SwingKind.HIGH
+    assert down_control.timestamp == third_b_high.swing.timestamp
+    assert down_control.price == third_b_high.swing.price
+    assert engine._first_invalidation_timestamp(eligible, down_control) is None
+
+    state = engine.evaluate(
+        candles=candles,
+        evaluation_cutoff=candles[-1].timestamp_close,
+    )
+    assert state.regime is Regime.DOWNTREND
+    assert state.controlling_level == down_control
+
+    print("\nF-7 COMPLETE EPISODE B — PRE-FIX RUNTIME TRACE")
+    print("Episode A controlling HL:", up_control.timestamp.isoformat(), up_control.price)
     print("Episode A first invalidation:", first_invalidation.isoformat())
     print("H6:", h6.swing.timestamp.isoformat(), h6.swing.price,
-          "zone_floor", h6_zone_floor, "confirmed_at", h6.confirmed_at.isoformat())
+          "confirmed_at", h6.confirmed_at.isoformat())
     print("Episode B first HIGH:", first_b_high.swing.timestamp.isoformat(),
-          first_b_high.swing.price, "confirmed_at", first_b_high.confirmed_at.isoformat())
-    print("pre-fix first HIGH classification:", high_record.classification.value,
-          "reference=Episode A H6", high_record.reference_timestamp.isoformat())
-    print("pre-fix supporting opposite swing:",
-          None if support is None else
-          (support.kind.value, support.timestamp.isoformat(), str(support.price)))
+          first_b_high.swing.price, "confirmed_at", first_b_high.confirmed_at.isoformat(),
+          "classification", first_high_record.classification.value,
+          "reference=Episode A H6")
+    print("Episode B first LOW:", first_b_low.swing.timestamp.isoformat(),
+          first_b_low.swing.price, "confirmed_at", first_b_low.confirmed_at.isoformat(),
+          "classification", first_low_record.classification.value,
+          "reference=Episode A L5")
+    for swing in (second_b_high, third_b_high, second_b_low, third_b_low):
+        record = records[swing.swing.timestamp]
+        support = record.supporting_opposite_swing
+        print(
+            "Episode B", swing.swing.kind.value, swing.swing.timestamp.isoformat(),
+            swing.swing.price, "classification", record.classification.value,
+            "reference", record.reference_timestamp.isoformat(),
+            "support", None if support is None else
+            (support.kind.value, support.timestamp.isoformat(), str(support.price)),
+        )
     print("pre-fix _trend_status(DOWN):", down,
-          "controlling=", None if down_control is None else
-          (down_control.timestamp.isoformat(), str(down_control.price)))
-    print("declared post-fix: first Episode B HIGH is a Phase 1 bootstrap with no same-kind reference; full B-only LH/LL replay remains outstanding")
+          "controlling=", down_control.timestamp.isoformat(), down_control.price)
+    print("pre-fix final regime:", state.regime.value,
+          "controlling=", state.controlling_level.timestamp.isoformat(),
+          state.controlling_level.price)
+    print(
+        "declared post-fix: Episode B has its own episode_start; first B HIGH "
+        "and first B LOW are Phase 1 bootstraps with no same-kind reference; "
+        "the two later LH and two later LL relationships are admitted using "
+        "Episode B-only references/support; Episode A evidence does not support "
+        "or establish Episode B; final controlling LH is Episode B's latest LH"
+    )
 
     captured = capsys.readouterr()
-    assert "F-7 PRE-FIX RUNTIME TRACE" in captured.out
+    assert "F-7 COMPLETE EPISODE B — PRE-FIX RUNTIME TRACE" in captured.out
+    assert "declared post-fix:" in captured.out
     print(captured.out)
