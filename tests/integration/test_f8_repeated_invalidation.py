@@ -80,14 +80,22 @@ def test_f8_repeated_invalidation_pre_fix_characterization(capsys):
         eligible, candidates, confirmation_events
     )
 
+    boundary_b_candle = next(
+        c for c in episode_c_tail
+        if c.timestamp_open == BASE + timedelta(hours=85)
+    )
+    boundary_b = boundary_b_candle.timestamp_close
+
     # Episode B's expected local DOWNTREND is defined by its own confirmed
     # post-boundary swings. Its final LH is the second controlling level.
+    # Confirmation-time bounds keep Episode C out of Episode B.
     episode_b_highs = sorted(
         (
             item for item in confirmed
             if item.swing.kind is SwingKind.HIGH
             and item.swing.timestamp > boundary_a
             and item.confirmed_at > boundary_a
+            and item.confirmed_at < boundary_b
         ),
         key=lambda item: item.swing.timestamp,
     )
@@ -97,6 +105,7 @@ def test_f8_repeated_invalidation_pre_fix_characterization(capsys):
             if item.swing.kind is SwingKind.LOW
             and item.swing.timestamp > boundary_a
             and item.confirmed_at > boundary_a
+            and item.confirmed_at < boundary_b
         ),
         key=lambda item: item.swing.timestamp,
     )
@@ -115,11 +124,6 @@ def test_f8_repeated_invalidation_pre_fix_characterization(capsys):
     assert second_control.kind is SwingKind.HIGH
     assert second_control.price == Decimal("1.10010")
 
-    boundary_b_candle = next(
-        c for c in episode_c_tail
-        if c.timestamp_open == BASE + timedelta(hours=85)
-    )
-    boundary_b = boundary_b_candle.timestamp_close
     assert boundary_b_candle.close > second_control.price
 
     # Episode C: the actual candidate/confirmation lifecycle must produce
@@ -127,8 +131,7 @@ def test_f8_repeated_invalidation_pre_fix_characterization(capsys):
     episode_c_confirmed = sorted(
         (
             item for item in confirmed
-            if item.swing.timestamp > boundary_b
-            and item.confirmed_at > boundary_b
+            if item.confirmed_at > boundary_b
         ),
         key=lambda item: item.swing.timestamp,
     )
