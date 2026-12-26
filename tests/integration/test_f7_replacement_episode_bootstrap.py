@@ -154,6 +154,11 @@ def test_f7_complete_episode_b_pre_fix_contamination_and_downtrend(capsys):
     unresolved_by_ts = {x.swing.timestamp: x for x in admission.ledger.unresolved}
     excluded_by_ts = {x.swing.timestamp: x for x in admission.ledger.excluded}
 
+    assert first_b_high.swing.timestamp in unresolved_by_ts
+    assert first_high_record.supporting_opposite_swing is None
+    assert first_b_low.swing.timestamp in excluded_by_ts
+    assert first_low_record.supporting_opposite_swing == h6.swing
+
     for swing in (first_b_high, second_b_high, third_b_high):
         record = records[swing.swing.timestamp]
         assert record.classification is SwingClassification.LH
@@ -190,11 +195,12 @@ def test_f7_complete_episode_b_pre_fix_contamination_and_downtrend(capsys):
     print("Episode B first HIGH:", first_b_high.swing.timestamp.isoformat(),
           first_b_high.swing.price, "confirmed_at", first_b_high.confirmed_at.isoformat(),
           "classification", first_high_record.classification.value,
-          "reference=Episode A H6")
+          "reference=Episode A H6", "support=None", "outcome=UNRESOLVED")
     print("Episode B first LOW:", first_b_low.swing.timestamp.isoformat(),
           first_b_low.swing.price, "confirmed_at", first_b_low.confirmed_at.isoformat(),
           "classification", first_low_record.classification.value,
-          "reference=Episode A L5")
+          "reference=Episode A L5",
+          "support=Episode A H6", "outcome=EXCLUDED")
     for swing in (second_b_high, third_b_high, second_b_low, third_b_low):
         record = records[swing.swing.timestamp]
         support = record.supporting_opposite_swing
@@ -205,7 +211,8 @@ def test_f7_complete_episode_b_pre_fix_contamination_and_downtrend(capsys):
         )
         print(
             "Episode B", swing.swing.kind.value, swing.swing.timestamp.isoformat(),
-            swing.swing.price, "classification", record.classification.value,
+            swing.swing.price, "confirmed_at", swing.confirmed_at.isoformat(),
+            "classification", record.classification.value,
             "reference", record.reference_timestamp.isoformat(),
             "support", None if support is None else
             (support.kind.value, support.timestamp.isoformat(), str(support.price)),
