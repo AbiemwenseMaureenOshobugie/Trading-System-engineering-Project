@@ -1,5 +1,13 @@
 """F-10 pre-Round-2B characterization: unresolved swing at invalidation close.
 
+Fixture provenance: t61-t76 intentionally use corrected OHLC values rather
+than the original construction-report table. Trace verification exposed
+intervening closes that invalidated the controlling HL before t84. The
+corrected candles preserve the t57 controlling HL and t78 target while
+keeping the required invalidation at the t84 close. The CI-verified fixture
+is canonical.
+
+
 End-to-end H1 candles establish an UPTREND with a controlling HL at t57.
 A later HIGH at t78 is confirmed before the invalidation boundary but remains
 unresolved under the admission rules. The episode then closes at t84 before
