@@ -107,7 +107,7 @@ def test_f11_excluded_swing_is_not_reinstated(capsys):
         for item in admission.ledger.admitted
     ) == 0
 
-    boundary_candle = candles[48]
+    boundary_candle = candles[49]
     assert boundary_candle.timestamp_close == boundary
     assert boundary_candle.close == Decimal("1.09920")
 
