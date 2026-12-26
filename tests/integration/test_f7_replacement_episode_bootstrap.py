@@ -113,7 +113,13 @@ def test_f7_first_replacement_high_uses_episode_a_reference_pre_fix(capsys):
     )
     first_b_high = min(replacement_highs, key=lambda x: x.confirmed_at)
     high_record = records[first_b_high.swing.timestamp]
-    assert first_b_high.swing.price < Decimal("1.10240")
+    h6_candle = next(c for c in candles if c.timestamp_open == h6.swing.timestamp)
+    h6_zone_floor = max(h6_candle.open, h6_candle.close)
+    assert first_b_high.swing.timestamp == BASE + timedelta(hours=53)
+    assert first_b_high.swing.price == Decimal("1.10180")
+    # The Episode B HIGH zone must sit wholly below H6's zone; otherwise
+    # the engine correctly labels the overlap EQ_HIGH rather than LH.
+    assert first_b_high.swing.price < h6_zone_floor
     assert high_record.classification is SwingClassification.LH
     assert high_record.reference_timestamp == h6.swing.timestamp
 
@@ -125,7 +131,7 @@ def test_f7_first_replacement_high_uses_episode_a_reference_pre_fix(capsys):
     print("boundary B:", boundary.isoformat(), "close", boundary_candle.close)
     print("Episode A first invalidation:", first_invalidation.isoformat())
     print("H6:", h6.swing.timestamp.isoformat(), h6.swing.price,
-          "confirmed_at", h6.confirmed_at.isoformat())
+          "zone_floor", h6_zone_floor, "confirmed_at", h6.confirmed_at.isoformat())
     print("Episode B first HIGH:", first_b_high.swing.timestamp.isoformat(),
           first_b_high.swing.price, "confirmed_at", first_b_high.confirmed_at.isoformat())
     print("pre-fix first HIGH classification:", high_record.classification.value,
