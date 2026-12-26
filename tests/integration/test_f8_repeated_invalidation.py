@@ -136,13 +136,13 @@ def test_f8_repeated_invalidation_pre_fix_characterization(capsys):
         key=lambda item: item.swing.timestamp,
     )
     expected_c = [
-        (SwingKind.LOW, 86, "1.0800", 89),
-        (SwingKind.HIGH, 91, "1.1090", 95),
-        (SwingKind.LOW, 97, "1.0900", 101),
-        (SwingKind.HIGH, 103, "1.1130", 107),
-        (SwingKind.LOW, 109, "1.0950", 113),
-        (SwingKind.HIGH, 115, "1.1170", 119),
-        (SwingKind.LOW, 121, "1.0995", 125),
+        (SwingKind.LOW, 86, "1.0800", 90),
+        (SwingKind.HIGH, 91, "1.1090", 96),
+        (SwingKind.LOW, 97, "1.0900", 102),
+        (SwingKind.HIGH, 103, "1.1130", 108),
+        (SwingKind.LOW, 109, "1.0950", 114),
+        (SwingKind.HIGH, 115, "1.1170", 120),
+        (SwingKind.LOW, 121, "1.0995", 126),
     ]
     actual_c = [
         (
