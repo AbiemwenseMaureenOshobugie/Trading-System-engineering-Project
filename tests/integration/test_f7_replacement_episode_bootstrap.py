@@ -148,45 +148,39 @@ def test_f7_complete_episode_b_pre_fix_contamination_and_downtrend(capsys):
     assert first_low_record.reference_timestamp == l5.timestamp_open
     assert first_low_record.is_bootstrap is False
 
-    # Later B swings compare with their immediately preceding admitted
-    # same-kind B swing, not with Episode A.
-    expected_relationships = (
-        (second_b_high, SwingClassification.LH, first_b_high.swing.timestamp),
-        (third_b_high, SwingClassification.LH, second_b_high.swing.timestamp),
-        (second_b_low, SwingClassification.LL, first_b_low.swing.timestamp),
-        (third_b_low, SwingClassification.LL, second_b_low.swing.timestamp),
-    )
-    for swing, classification, reference_timestamp in expected_relationships:
-        record = records[swing.swing.timestamp]
-        assert record.classification is classification
-        assert record.reference_timestamp == reference_timestamp
-        assert record.is_bootstrap is False
+    # Whole-history contamination persists through the later B swings:
+    # unresolved first/later B HIGHs keep Episode A's H6 as their reference;
+    # excluded first/later B LOWs keep Episode A's L5 as their reference.
+    unresolved_by_ts = {x.swing.timestamp: x for x in admission.ledger.unresolved}
+    excluded_by_ts = {x.swing.timestamp: x for x in admission.ledger.excluded}
 
-    # Each later swing is admitted with the expected opposite-kind support.
-    expected_supports = (
-        (second_b_high, first_b_low),
-        (second_b_low, second_b_high),
-        (third_b_high, second_b_low),
-        (third_b_low, third_b_high),
-    )
-    for swing, supporting in expected_supports:
+    for swing in (first_b_high, second_b_high, third_b_high):
         record = records[swing.swing.timestamp]
-        assert record.supporting_opposite_swing == supporting.swing
-        assert swing.swing.timestamp in admitted_by_ts
+        assert record.classification is SwingClassification.LH
+        assert record.reference_timestamp == h6.swing.timestamp
+        assert record.supporting_opposite_swing is None
+        assert swing.swing.timestamp in unresolved_by_ts
+        assert swing.swing.timestamp not in admitted_by_ts
 
-    assert down is True
-    assert down_control is not None
-    assert down_control.kind is SwingKind.HIGH
-    assert down_control.timestamp == third_b_high.swing.timestamp
-    assert down_control.price == third_b_high.swing.price
-    assert engine._first_invalidation_timestamp(eligible, down_control) is None
+    for swing in (first_b_low, second_b_low, third_b_low):
+        record = records[swing.swing.timestamp]
+        assert record.classification is SwingClassification.LL
+        assert record.reference_timestamp == l5.timestamp_open
+        assert record.supporting_opposite_swing == h6.swing
+        assert swing.swing.timestamp in excluded_by_ts
+        assert swing.swing.timestamp not in admitted_by_ts
+
+    # With the replacement swings unresolved/excluded, the pre-fix whole-
+    # history pass cannot establish a DOWNTREND from Episode B.
+    assert down is False
+    assert down_control is None
 
     state = engine.evaluate(
         candles=candles,
         evaluation_cutoff=candles[-1].timestamp_close,
     )
-    assert state.regime is Regime.DOWNTREND
-    assert state.controlling_level == down_control
+    assert state.regime is Regime.TRANSITION
+    assert state.controlling_level is None
 
     print("\nF-7 COMPLETE EPISODE B — PRE-FIX RUNTIME TRACE")
     print("Episode A controlling HL:", up_control.timestamp.isoformat(), up_control.price)
@@ -204,18 +198,21 @@ def test_f7_complete_episode_b_pre_fix_contamination_and_downtrend(capsys):
     for swing in (second_b_high, third_b_high, second_b_low, third_b_low):
         record = records[swing.swing.timestamp]
         support = record.supporting_opposite_swing
+        outcome = (
+            "UNRESOLVED" if swing.swing.timestamp in unresolved_by_ts
+            else "EXCLUDED" if swing.swing.timestamp in excluded_by_ts
+            else "ADMITTED"
+        )
         print(
             "Episode B", swing.swing.kind.value, swing.swing.timestamp.isoformat(),
             swing.swing.price, "classification", record.classification.value,
             "reference", record.reference_timestamp.isoformat(),
             "support", None if support is None else
             (support.kind.value, support.timestamp.isoformat(), str(support.price)),
+            "outcome", outcome,
         )
-    print("pre-fix _trend_status(DOWN):", down,
-          "controlling=", down_control.timestamp.isoformat(), down_control.price)
-    print("pre-fix final regime:", state.regime.value,
-          "controlling=", state.controlling_level.timestamp.isoformat(),
-          state.controlling_level.price)
+    print("pre-fix _trend_status(DOWN):", down, "controlling=", down_control)
+    print("pre-fix final regime:", state.regime.value, "controlling=", state.controlling_level)
     print(
         "declared post-fix: Episode B has its own episode_start; first B HIGH "
         "and first B LOW are Phase 1 bootstraps with no same-kind reference; "
