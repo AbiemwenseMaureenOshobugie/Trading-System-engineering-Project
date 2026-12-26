@@ -48,7 +48,7 @@ def read_candles(path: Path) -> list[MarketCandle]:
 
 def test_f7_complete_episode_b_pre_fix_contamination_and_downtrend(capsys):
     backbone = read_candles(FIXTURES / "f1_t0_t41_backbone.csv")
-    tail = read_candles(FIXTURES / "f7_t42_t60_tail.csv")
+    tail = read_candles(FIXTURES / "f7_t42_t84_tail.csv")
     candles = backbone + tail
     assert [c.timestamp_open for c in candles] == sorted(c.timestamp_open for c in candles)
 
