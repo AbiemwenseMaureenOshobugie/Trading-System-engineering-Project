@@ -47,7 +47,7 @@ def read_candles(path: Path) -> list[MarketCandle]:
 
 def test_f11_excluded_swing_is_not_reinstated(capsys):
     candles = read_candles(FIXTURES / "f11_t0_t84.csv")
-    assert len(candles) == 85
+    assert len(candles) == 101
     assert [c.timestamp_open for c in candles] == sorted(
         c.timestamp_open for c in candles
     )
@@ -80,11 +80,17 @@ def test_f11_excluded_swing_is_not_reinstated(capsys):
     excluded_origin = BASE + timedelta(hours=71)
     unresolved_origin = BASE + timedelta(hours=74)
     later_evidence_origin = BASE + timedelta(hours=80)
+    new_admitted_origin = BASE + timedelta(hours=96)
+    supporting_low_origin = BASE + timedelta(hours=90)
 
     confirmed_by_origin = {item.swing.timestamp: item for item in confirmed}
     excluded = excluded_by_ts[excluded_origin]
     unresolved = unresolved_by_ts[unresolved_origin]
     later_evidence = confirmed_by_origin[later_evidence_origin]
+    new_admitted = admitted_by_ts[new_admitted_origin]
+    new_record = records[new_admitted_origin]
+    supporting_low = admitted_by_ts[supporting_low_origin]
+    supporting_low_record = records[supporting_low_origin]
 
     assert excluded.swing.kind is SwingKind.LOW
     assert records[excluded_origin].classification is SwingClassification.LL
@@ -102,6 +108,19 @@ def test_f11_excluded_swing_is_not_reinstated(capsys):
     assert later_evidence_origin in excluded_by_ts
 
     assert excluded_origin not in admitted_by_ts
+    assert new_admitted.swing.kind is SwingKind.HIGH
+    assert new_record.classification is SwingClassification.HH
+    assert new_record.reference_timestamp is not None
+    assert new_record.supporting_opposite_swing is not None
+    assert new_record.supporting_opposite_swing.kind is SwingKind.LOW
+    assert new_record.supporting_opposite_swing.timestamp == supporting_low_origin
+    assert supporting_low.swing.kind is SwingKind.LOW
+    assert supporting_low_record.classification is SwingClassification.HL
+    assert supporting_low_record.supporting_opposite_swing is not None
+    assert supporting_low_record.supporting_opposite_swing.kind is SwingKind.HIGH
+    assert new_admitted.confirmed_at > later_evidence.confirmed_at
+    assert unresolved_origin in unresolved_by_ts
+    assert later_evidence_origin not in admitted_by_ts
     assert sum(
         item.swing.timestamp == excluded_origin
         for item in admission.ledger.admitted
@@ -140,6 +159,30 @@ def test_f11_excluded_swing_is_not_reinstated(capsys):
         "pre-fix outcome=EXCLUDED",
     )
     print(
+        "later admitted HIGH:",
+        new_admitted.swing.timestamp.isoformat(),
+        new_admitted.swing.price,
+        "confirmed_at=",
+        new_admitted.confirmed_at.isoformat(),
+        "classification=",
+        new_record.classification.value,
+        "reference=",
+        new_record.reference_timestamp.isoformat(),
+        "support=",
+        new_record.supporting_opposite_swing.timestamp.isoformat(),
+        "outcome=ADMITTED",
+    )
+    print(
+        "supporting admitted LOW:",
+        supporting_low.swing.timestamp.isoformat(),
+        supporting_low.swing.price,
+        "classification=",
+        supporting_low_record.classification.value,
+        "support=",
+        supporting_low_record.supporting_opposite_swing.timestamp.isoformat(),
+        "outcome=ADMITTED",
+    )
+    print(
         "pre-fix ledger:",
         "admitted=", len(admission.ledger.admitted),
         "unresolved=", len(admission.ledger.unresolved),
@@ -147,7 +190,7 @@ def test_f11_excluded_swing_is_not_reinstated(capsys):
         "episode_start=", admission.ledger.episode_start,
     )
     print(
-        "declared post-fix: a reconsideration pass runs under Revision 3.1; "
+        "declared post-fix: t_new admission triggers the reconsideration pass under §5.3; "
         "the unresolved HIGH is processed; the excluded LOW remains excluded "
         "and is not added to admitted; the ledger records the pass and does "
         "not record reinstatement of the excluded LOW. These are post-fix "
@@ -158,5 +201,7 @@ def test_f11_excluded_swing_is_not_reinstated(capsys):
     assert "F-11 EXCLUDED-NOT-REINSTATED — PRE-FIX REGRESSION TRACE" in captured.out
     assert "outcome=EXCLUDED" in captured.out
     assert "outcome=UNRESOLVED" in captured.out
+    assert "outcome=ADMITTED" in captured.out
+    assert "t_new admission triggers the reconsideration pass under §5.3" in captured.out
     assert "declared post-fix:" in captured.out
     print(captured.out)
