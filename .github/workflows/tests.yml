@@ -20,5 +20,12 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e . pytest
+      - name: Run H1 chronological cutoff-availability scan
+        run: python scripts/scan_h1_cutoff_availability.py
+      - name: Upload cutoff-availability report
+        uses: actions/upload-artifact@v4
+        with:
+          name: ms032-h1-cutoff-availability
+          path: ms032_h1_cutoff_availability.json
       - name: Run test suite and print actual-data replay report
         run: python -m pytest -q -s
