@@ -87,6 +87,38 @@ def test_f11_excluded_swing_is_not_reinstated(capsys):
     excluded = excluded_by_ts[excluded_origin]
     unresolved = unresolved_by_ts[unresolved_origin]
     later_evidence = confirmed_by_origin[later_evidence_origin]
+
+    # Temporary F-11 diagnostic: expose the actual confirmation/admission
+    # ledgers before the t96 admission assertion can stop the test.
+    def _swing_rows(items):
+        return [
+            (
+                item.swing.kind.value,
+                item.swing.timestamp.isoformat(),
+                str(item.swing.price),
+                item.confirmed_at.isoformat(),
+            )
+            for item in items
+        ]
+
+    with capsys.disabled():
+        print("\\nF-11 DIAGNOSTIC — BEFORE t96 ADMISSION ASSERTION")
+        print("CONFIRMED:", _swing_rows(confirmed))
+        print("ADMITTED:", _swing_rows(admission.ledger.admitted))
+        print("UNRESOLVED:", _swing_rows(admission.ledger.unresolved))
+        print("EXCLUDED:", _swing_rows(admission.ledger.excluded))
+        print("ADMISSION EVENTS:", admission.events)
+        t100 = next(c for c in candles if c.timestamp_open == BASE + timedelta(hours=100))
+        print(
+            "T100 CANDLE:",
+            {
+                "open": str(t100.open),
+                "high": str(t100.high),
+                "low": str(t100.low),
+                "close": str(t100.close),
+            },
+        )
+
     assert new_admitted_origin in admitted_by_ts, {
         "confirmed": [
             (x.swing.kind.value, x.swing.timestamp.isoformat(), str(x.swing.price), x.confirmed_at.isoformat())
