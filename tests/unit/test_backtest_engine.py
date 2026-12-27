@@ -275,3 +275,26 @@ def test_first_availability_after_cutoff_is_reported_as_future_evidence():
     violations = []
     BacktestEngine._check_decision_cutoff(late, T0, violations)
     assert len(violations) == 1 and violations[0].startswith('FUTURE_SIGNAL:D-1:')
+
+
+def test_daily_counters_reset_on_utc_date_change_before_new_day_evaluation():
+    from dataclasses import replace
+    day1 = datetime(2026, 9, 1, 23, 45, tzinfo=UTC)
+    day2 = datetime(2026, 9, 2, 0, 0, tzinfo=UTC)
+    first = make_decision(day1)
+    base = make_decision(day2)
+    candidate2 = replace(base.candidate, decision_id='D-2', setup_id='S-2')
+    risk2 = replace(base.risk, decision_id='D-2')
+    governance2 = replace(base.governance, decision_id='D-2')
+    decision2 = replace(base.decision, decision_id='D-2')
+    second = ReplayDecision(candidate2, decision2, risk2, governance2)
+    class Pipeline:
+        def __init__(self): self.snapshots = []
+        def evaluate(self, *, cutoff, candles, account):
+            self.snapshots.append((cutoff, account.daily_trade_count, account.daily_loss_count))
+            return (first,) if cutoff == day1 else (second,) if cutoff == day2 else ()
+    pipeline = Pipeline()
+    cfg = BacktestConfig(backtest_id='BT-DAY', strategy_versions=('TEST',), symbol_universe=('EURUSD',), timeframes=('M15',), historical_data_source='TEST', historical_data_version='1', start_timestamp=day1, end_timestamp=day2, initial_account_equity=Decimal('10000'), replay_mode='PAPER')
+    engine = BacktestEngine(pipeline=pipeline, entry_execution=FakeEntryExecution(), exit_manager=ExitManager(clock=lambda: day2), exit_execution=FakeExitExecution(), journal_factory=FakeJournalFactory(), analytics=FakeAnalytics())
+    engine.run(config=cfg, candles=[candle(day1), candle(day2)])
+    assert pipeline.snapshots == [(day1, 0, 0), (day2, 0, 0)]
