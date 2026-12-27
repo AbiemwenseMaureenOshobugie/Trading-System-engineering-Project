@@ -103,6 +103,15 @@ def test_f11_excluded_swing_is_not_reinstated(capsys):
 
     with capsys.disabled():
         print("\\nF-11 DIAGNOSTIC — BEFORE t96 ADMISSION ASSERTION")
+        print(
+            "CANDIDATES t85-t100:",
+            [
+                (x.kind.value, x.candle.timestamp_open.isoformat(), str(x.extreme))
+                for x in candidates
+                if x.candle.timestamp_open >= BASE + timedelta(hours=85)
+            ],
+        )
+        print("CONFIRMATION EVENTS:", confirmation_events)
         print("CONFIRMED:", _swing_rows(confirmed))
         print("ADMITTED:", _swing_rows(admission.ledger.admitted))
         print("UNRESOLVED:", _swing_rows(admission.ledger.unresolved))
@@ -135,6 +144,21 @@ def test_f11_excluded_swing_is_not_reinstated(capsys):
     new_record = records[new_admitted_origin]
     supporting_low = admitted_by_ts[supporting_low_origin]
     supporting_low_record = records[supporting_low_origin]
+    supporting_low_confirmed = confirmed_by_origin[supporting_low_origin]
+
+    # t90 must become the active LOW after the t86 HIGH candidate is removed.
+    # The t92 HIGH then supplies the opposing extreme; t94 closes above it.
+    assert supporting_low_confirmed.confirmed_at == BASE + timedelta(hours=95)
+    assert supporting_low_confirmed.swing.price == Decimal("1.09950")
+    assert any(
+        event == f"SWING_CONFIRMED:{supporting_low_origin.isoformat()}"
+        for event in confirmation_events
+    )
+
+    t100 = next(c for c in candles if c.timestamp_open == BASE + timedelta(hours=100))
+    assert t100.low == Decimal("1.09950")
+    assert t100.close == Decimal("1.09980")
+    assert t100.close < Decimal("1.10000")  # below the t98 opposing LOW
 
     assert excluded.swing.kind is SwingKind.LOW
     assert records[excluded_origin].classification is SwingClassification.LL
