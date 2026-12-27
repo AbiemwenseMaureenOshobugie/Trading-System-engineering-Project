@@ -388,6 +388,7 @@ class H1MarketStructureEngine(H1MarketStructurePort):
                     unresolved_at_close = []
                     classification_by_ts = {}
                     seen_kinds = set()
+                    reconsideration_passes = []
                     episode_start = close
                     processed.update(
                         (item.confirmed_at, item.swing.timestamp)
