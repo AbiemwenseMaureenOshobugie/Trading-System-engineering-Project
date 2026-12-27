@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 from bisect import bisect_left, bisect_right
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 from trading_system.backtest.local import HistoricalCSVAdapter
@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data" / "replay" / "eurusd"
 H1_PATH = DATA / "EURUSD60.csv"
 M15_PATH = DATA / "EURUSD15.csv"
-SOURCE_CLOCK = timezone(timedelta(0), "SOURCE_CLOCK_UNVERIFIED")
+SOURCE_CLOCK = timezone.utc
 
 
 def stamp(value):
@@ -48,8 +48,9 @@ def snapshot(engine, candles, confirmed, closes, cutoff):
     admission = engine._replay(
         eligible=visible, confirmed=confirmed[:n_confirmed]
     )
+    events = []
     regime, controlling, upper, lower = engine._episode_state(
-        admission.ledger.admitted, visible, []
+        admission.ledger.admitted, visible, events
     )
     if regime is Regime.UNCLEAR and any(
         ep.episode_start is not None for ep in admission.ledger.episodes[1:]
@@ -98,7 +99,7 @@ def locate_range_breakouts(engine, candles, closes, base_snapshots):
             "admission": left["admission"],
             "upper": left["upper"],
             "lower": left["lower"],
-            "range_breakout": True,
+            "structural_events": ["RANGE_BREAKOUT_CONFIRMED_WITHIN_STABLE_ADMISSION_INTERVAL"],\n            "range_breakout": True,
         })
     return additions
 
@@ -297,7 +298,7 @@ def main():
             "event_cutoffs_and_breakouts_evaluated": len(all_snapshots),
         },
         "regime_at_shared_start": regime_at_start,
-        "regime_at_shared_end": regime_at_end,
+        "regime_at_shared_end": regime_at_end,\n        "shared_start_structural_events": next((x["structural_events"] for x in all_snapshots if x["cutoff"] == shared_start), []),\n        "shared_end_structural_events": next((x["structural_events"] for x in all_snapshots if x["cutoff"] == shared_end), []),\n        "final_episode_admitted_meaningful_swing_evidence": evidence_for(full_replay),
         "directional_periods_intersecting_shared_coverage": shared_periods,
         "regime_transitions": transitions,
         "usable_directional_periods_exist": bool(shared_periods),
