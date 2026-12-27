@@ -185,6 +185,17 @@ def test_f8_repeated_invalidation_pre_fix_characterization(capsys):
     down_b, control_b = engine._trend_status("DOWN", episode_b_admitted, labels_b)
     up_c, control_c = engine._trend_status("UP", episode_c_admitted, labels_c)
     assert down_b is True and control_b is not None
+    if not up_c or control_c is None:
+        with capsys.disabled():
+            print("\\nF-8 POST-FIX EPISODE C ADMISSION TRACE")
+            for item in episode_c.admitted:
+                print("ADMITTED", item.swing.kind.value, item.swing.timestamp.isoformat(), item.swing.price, "confirmed_at", item.confirmed_at.isoformat())
+            for item in episode_c.unresolved:
+                print("UNRESOLVED", item.swing.kind.value, item.swing.timestamp.isoformat(), item.swing.price, "confirmed_at", item.confirmed_at.isoformat())
+            for item in episode_c.excluded:
+                print("EXCLUDED", item.swing.kind.value, item.swing.timestamp.isoformat(), item.swing.price, "confirmed_at", item.confirmed_at.isoformat())
+            for record in episode_c.classification:
+                print("CLASSIFICATION", record.swing_timestamp.isoformat(), record.swing_kind.value, None if record.classification is None else record.classification.value, "reference", record.reference_timestamp, "support", record.supporting_opposite_swing)
     assert up_c is True and control_c is not None, {
         "episode_c_admitted": [
             (
