@@ -319,8 +319,8 @@ class RealReplayPipeline:
             setup_refs = [ref.removeprefix("key_level:") for ref in candidate.evidence_refs if ref.startswith("key_level:")]
             if unit_value is None or len(setup_refs) != 1 or not any(k.active and k.key_level_id == setup_refs[0] for k in levels):
                 decision = self.decision.decide(DecisionRequest(candidate, False, None, None))
-                self.trace.append({"cutoff": cutoff, "candidate": candidate, "decision": decision,
-                                   "reason": "QUALIFICATION_CONTEXT_UNAVAILABLE"})
+                results.append(ReplayDecision(candidate, decision, None, None, first_available_timestamp=max(c.timestamp_close for c in referenced)))
+                self.trace.append({"cutoff": cutoff, "candidate": candidate, "decision": decision, "reason": "QUALIFICATION_CONTEXT_UNAVAILABLE"})
                 continue
             risk_request = RiskRequest(
                 candidate=candidate, active_key_levels=levels, setup_key_level_id=setup_refs[0],
@@ -340,8 +340,7 @@ class RealReplayPipeline:
             decision = self.decision.decide(DecisionRequest(candidate, False, risk, governance))
             self.trace.append({"cutoff": cutoff, "candidate": candidate, "risk": risk,
                                "governance": governance, "decision": decision})
-            if risk.status is RiskStatus.RISK_AUTHORIZED and governance is not None:
-                results.append(ReplayDecision(candidate, decision, risk, governance))
+            results.append(ReplayDecision(candidate, decision, risk, governance, first_available_timestamp=max(c.timestamp_close for c in referenced)))
         return tuple(results)
 
 
