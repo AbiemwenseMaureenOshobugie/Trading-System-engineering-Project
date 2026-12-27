@@ -280,6 +280,7 @@ def test_first_availability_after_cutoff_is_reported_as_future_evidence():
 def test_daily_counters_reset_on_utc_date_change_before_new_day_evaluation():
     from dataclasses import replace
     day1 = datetime(2026, 9, 1, 23, 45, tzinfo=UTC)
+    day1_later = datetime(2026, 9, 1, 23, 59, tzinfo=UTC)
     day2 = datetime(2026, 9, 2, 0, 0, tzinfo=UTC)
     first = make_decision(day1)
     base = make_decision(day2)
@@ -296,5 +297,5 @@ def test_daily_counters_reset_on_utc_date_change_before_new_day_evaluation():
     pipeline = Pipeline()
     cfg = BacktestConfig(backtest_id='BT-DAY', strategy_versions=('TEST',), symbol_universe=('EURUSD',), timeframes=('M15',), historical_data_source='TEST', historical_data_version='1', start_timestamp=day1, end_timestamp=day2, initial_account_equity=Decimal('10000'), replay_mode='PAPER')
     engine = BacktestEngine(pipeline=pipeline, entry_execution=FakeEntryExecution(), exit_manager=ExitManager(clock=lambda: day2), exit_execution=FakeExitExecution(), journal_factory=FakeJournalFactory(), analytics=FakeAnalytics())
-    engine.run(config=cfg, candles=[candle(day1), candle(day2)])
-    assert pipeline.snapshots == [(day1, 0, 0), (day2, 0, 0)]
+    engine.run(config=cfg, candles=[candle(day1), candle(day1_later), candle(day2)])
+    assert pipeline.snapshots == [(day1, 0, 0), (day1_later, 1, 0), (day2, 0, 0)]
