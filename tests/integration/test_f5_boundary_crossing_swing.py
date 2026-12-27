@@ -141,8 +141,23 @@ def test_f5_pre_fix_origin_order_includes_post_boundary_confirmation(capsys):
     )
     assert first_invalidation == boundary
 
-    # Public pre-fix evaluation over the complete history includes the crossing
-    # HIGH in meaningful evidence but reports the invalidated UPTREND.
+    # Post-fix: the crossing swing is confirmed strictly after B. It belongs
+    # to Episode B as that episode's first HIGH bootstrap, not Episode A.
+    replay = engine._replay(eligible=eligible, confirmed=confirmed)
+    assert len(replay.ledger.episodes) == 2
+    episode_a, episode_b = replay.ledger.episodes
+    assert crossing not in episode_a.admitted
+    assert crossing not in episode_a.unresolved
+    assert crossing not in episode_a.excluded
+    assert crossing not in episode_a.assigned_at_close
+    assert crossing in episode_b.admitted
+    crossing_post_record = next(
+        record for record in replay.ledger.classification
+        if record.swing_timestamp == crossing.swing.timestamp
+    )
+    assert crossing_post_record.is_bootstrap is True
+    assert crossing_post_record.classification is None
+
     state = engine.evaluate(
         candles=candles,
         evaluation_cutoff=candles[-1].timestamp_close,
