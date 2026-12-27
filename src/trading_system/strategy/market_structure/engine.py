@@ -71,11 +71,38 @@ class _AdmissionLedger:
     excluded: tuple[_Confirmed, ...]
     classification: tuple[ClassificationRecord, ...]
     episode_start: datetime | None
+    assigned_at_close: tuple[_Confirmed, ...] = ()
+    unresolved_at_close: tuple[_Confirmed, ...] = ()
+    episodes: tuple["_EpisodeLedger", ...] = ()
+    reconsideration_passes: tuple["_ReconsiderationPass", ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _ReconsiderationPass:
+    """Audit evidence for one non-recursive unresolved-swing pass."""
+
+    trigger_timestamp: datetime
+    reprocessed_timestamps: tuple[datetime, ...]
+    outcomes: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _EpisodeLedger:
+    """Immutable admission snapshot for one structural episode."""
+
+    episode_start: datetime | None
+    admitted: tuple[_Confirmed, ...]
+    unresolved: tuple[_Confirmed, ...]
+    excluded: tuple[_Confirmed, ...]
+    classification: tuple[ClassificationRecord, ...]
+    assigned_at_close: tuple[_Confirmed, ...]
+    unresolved_at_close: tuple[_Confirmed, ...]
+    reconsideration_passes: tuple[_ReconsiderationPass, ...]
 
 
 @dataclass(frozen=True, slots=True)
 class _AdmissionResult:
-    """Internal return value of _meaningful_swings."""
+    """Internal return value of the chronological admission replay."""
 
     ledger: _AdmissionLedger
     events: tuple[str, ...]
@@ -102,21 +129,31 @@ class H1MarketStructureEngine(H1MarketStructurePort):
 
         candidates = self._candidates(eligible, events)
         confirmed = self._confirm_candidates(eligible, candidates, events)
-        admission = self._meaningful_swings(confirmed)
+        admission = self._replay(eligible=eligible, confirmed=confirmed)
         events.extend(admission.events)
+
         meaningful = list(admission.ledger.admitted)
-        labels = self._relationship_labels(meaningful)
-        regime, controlling, upper, lower = self._classify(
-            eligible, meaningful, labels, events
+        regime, controlling, upper, lower = self._episode_state(
+            meaningful, eligible, events
         )
+        if regime is Regime.UNCLEAR and any(
+            episode.episode_start is not None for episode in admission.ledger.episodes[1:]
+        ):
+            regime = Regime.TRANSITION
 
         highs = tuple(x.swing for x in meaningful if x.swing.kind is SwingKind.HIGH)
         lows = tuple(x.swing for x in meaningful if x.swing.kind is SwingKind.LOW)
         confirmed_swings = tuple(x.swing for x in confirmed)
+        excluded_swings = tuple(
+            item.swing for item in sorted(
+                admission.ledger.excluded, key=lambda item: item.swing.timestamp
+            )
+        )
         return self._state(
             regime, highs, lows, controlling, upper, lower, events, evaluation_cutoff,
             classification_records=admission.ledger.classification,
             confirmed_swings=confirmed_swings,
+            excluded_swings=excluded_swings,
         )
 
     @staticmethod
@@ -200,200 +237,418 @@ class H1MarketStructureEngine(H1MarketStructurePort):
         self,
         confirmed: Sequence[_Confirmed],
     ) -> _AdmissionResult:
-        """Apply the admission gate per Amendment 07.
+        """Run admission replay without candle-driven episode boundaries.
 
-        Round 2A: implements supporting-swing selection, the bootstrap-support
-        exception, directional admission, narrow exclusion (event only; the
-        excluded_swings state field is Round 2B), and unresolved classification
-        with reason codes.
-
-        Single-episode semantics: no invalidation-boundary derivation in
-        Round 2A. Multi-episode is Round 2B.
+        Admission-layer fixtures use this entry point with independently
+        validated confirmation records. Public evaluation calls _replay with
+        eligible candles so invalidation and same-close ordering are enforced.
         """
+        return self._replay(eligible=(), confirmed=confirmed)
+
+    def _replay(
+        self,
+        *,
+        eligible: Sequence[MarketCandle],
+        confirmed: Sequence[_Confirmed],
+    ) -> _AdmissionResult:
+        """Replay confirmed swings and invalidations in completed-close order."""
         admitted: list[_Confirmed] = []
         unresolved: list[_Confirmed] = []
         excluded: list[_Confirmed] = []
+        assigned_at_close: list[_Confirmed] = []
+        unresolved_at_close: list[_Confirmed] = []
         classification_by_ts: dict[datetime, ClassificationRecord] = {}
+        seen_kinds: set[SwingKind] = set()
+        episode_start: datetime | None = None
+        episode_ledgers: list[_EpisodeLedger] = []
+        reconsideration_passes: list[_ReconsiderationPass] = []
         local_events: list[str] = []
+        processed: set[tuple[datetime, datetime]] = set()
 
-        prior_admitted_high: _Confirmed | None = None
-        prior_admitted_low: _Confirmed | None = None
+        by_close: dict[datetime, list[_Confirmed]] = {}
+        for item in confirmed:
+            by_close.setdefault(item.confirmed_at, []).append(item)
+        for items in by_close.values():
+            items.sort(key=lambda item: item.swing.timestamp)
 
-        def admitted_same_kind(kind: SwingKind) -> _Confirmed | None:
-            return prior_admitted_high if kind is SwingKind.HIGH else prior_admitted_low
+        def freeze_episode() -> _EpisodeLedger:
+            return _EpisodeLedger(
+                episode_start=episode_start,
+                admitted=tuple(admitted),
+                unresolved=tuple(unresolved),
+                excluded=tuple(excluded),
+                classification=tuple(sorted(
+                    classification_by_ts.values(),
+                    key=lambda record: record.swing_timestamp,
+                )),
+                assigned_at_close=tuple(assigned_at_close),
+                unresolved_at_close=tuple(unresolved_at_close),
+                reconsideration_passes=tuple(reconsideration_passes),
+            )
 
-        def admitted_opposite_kind(kind: SwingKind) -> list[_Confirmed]:
-            return [x for x in admitted if x.swing.kind is not kind]
-
-        def classify_against(swing: _Confirmed, reference: _Confirmed) -> SwingClassification:
-            if swing.swing.kind is SwingKind.HIGH:
-                if self._overlap(swing.zone, reference.zone):
-                    return SwingClassification.EQ_HIGH
-                return (
-                    SwingClassification.HH
-                    if swing.swing.price > reference.swing.price
-                    else SwingClassification.LH
-                )
+        def apply_outcome(
+            item: _Confirmed,
+            outcome: str,
+            record: ClassificationRecord | None,
+        ) -> None:
+            if record is not None:
+                classification_by_ts[item.swing.timestamp] = record
+            if outcome == "admitted":
+                if item not in admitted:
+                    admitted.append(item)
+                seen_kinds.add(item.swing.kind)
+            elif outcome == "unresolved":
+                if item not in unresolved:
+                    unresolved.append(item)
+            elif outcome == "excluded":
+                if item not in excluded:
+                    excluded.append(item)
             else:
-                if self._overlap(swing.zone, reference.zone):
-                    return SwingClassification.EQ_LOW
-                return (
-                    SwingClassification.HL
-                    if swing.swing.price > reference.swing.price
-                    else SwingClassification.LL
+                raise ValueError(f"unknown admission outcome: {outcome}")
+
+        def reconsider(trigger: _Confirmed) -> None:
+            """Run one chronological pass over unresolved swings; never recurse."""
+            if not unresolved:
+                return
+            pending = sorted(
+                unresolved, key=lambda item: (item.confirmed_at, item.swing.timestamp)
+            )
+            reprocessed: list[datetime] = []
+            outcomes: list[str] = []
+            for prior in pending:
+                outcome, record, _trigger, _event = self._admit_one(
+                    prior,
+                    admitted=admitted,
+                    seen_kinds=seen_kinds,
+                    existing_record=classification_by_ts.get(prior.swing.timestamp),
+                    classification_by_ts=classification_by_ts,
                 )
-
-        def supporting_classification(
-            supporting: _Confirmed,
-        ) -> SwingClassification | None:
-            rec = classification_by_ts.get(supporting.swing.timestamp)
-            return rec.classification if rec is not None else None
-
-        for item in sorted(confirmed, key=lambda x: x.swing.timestamp):
-            ts = item.swing.timestamp
-            ref = admitted_same_kind(item.swing.kind)
-
-            # Phase 1 bootstrap: no prior admitted same-kind swing in this
-            # episode. Admitted unconditionally with CLASSIFICATION_UNRESOLVED.
-            if ref is None:
-                admitted.append(item)
-                classification_by_ts[ts] = ClassificationRecord(
-                    swing_timestamp=ts,
-                    swing_kind=item.swing.kind,
-                    swing_price=item.swing.price,
-                    classification=None,
-                    reference_timestamp=None,
-                    is_bootstrap=True,
-                    supporting_opposite_swing=None,
+                reprocessed.append(prior.swing.timestamp)
+                outcomes.append(outcome)
+                if outcome != "unresolved":
+                    unresolved.remove(prior)
+                    apply_outcome(prior, outcome, record)
+                elif record is not None:
+                    classification_by_ts[prior.swing.timestamp] = record
+            reconsideration_passes.append(
+                _ReconsiderationPass(
+                    trigger_timestamp=trigger.confirmed_at,
+                    reprocessed_timestamps=tuple(reprocessed),
+                    outcomes=tuple(outcomes),
                 )
-                local_events.append(f"SWING_MEANINGFUL_PHASE1:{ts.isoformat()}")
-                if item.swing.kind is SwingKind.HIGH:
-                    prior_admitted_high = item
-                else:
-                    prior_admitted_low = item
-                continue
-
-            # Non-bootstrap: classify against same-kind reference.
-            candidate_class = classify_against(item, ref)
-
-            # Select supporting opposite-kind swing: most recent admitted
-            # opposite-kind swing whose timestamp is strictly between
-            # ref.timestamp and ts.
-            candidates_for_support = [
-                x for x in admitted_opposite_kind(item.swing.kind)
-                if ref.swing.timestamp < x.swing.timestamp < ts
-            ]
-            supporting: _Confirmed | None = None
-            if candidates_for_support:
-                supporting = max(candidates_for_support, key=lambda x: x.swing.timestamp)
-
-            # No supporting swing -> unresolved U1.
-            if supporting is None:
-                classification_by_ts[ts] = ClassificationRecord(
-                    swing_timestamp=ts,
-                    swing_kind=item.swing.kind,
-                    swing_price=item.swing.price,
-                    classification=candidate_class,
-                    reference_timestamp=ref.swing.timestamp,
-                    is_bootstrap=False,
-                    supporting_opposite_swing=None,
-                )
-                unresolved.append(item)
-                local_events.append(
-                    f"SWING_CONFIRMED_UNRESOLVED:{ts.isoformat()}:incomplete"
-                )
-                continue
-
-            # Record the supporting swing in classification.
-            classification_by_ts[ts] = ClassificationRecord(
-                swing_timestamp=ts,
-                swing_kind=item.swing.kind,
-                swing_price=item.swing.price,
-                classification=candidate_class,
-                reference_timestamp=ref.swing.timestamp,
-                is_bootstrap=False,
-                supporting_opposite_swing=supporting.swing,
             )
             local_events.append(
-                f"SUPPORTING_OPPOSITE_SELECTED:{ts.isoformat()}:{supporting.swing.timestamp.isoformat()}"
+                "ADMISSION_RECONSIDERATION_PASS:"
+                + trigger.confirmed_at.isoformat()
+                + ":"
+                + ",".join(
+                    f"{timestamp.isoformat()}={outcome}"
+                    for timestamp, outcome in zip(reprocessed, outcomes)
+                )
             )
 
-            support_class = supporting_classification(supporting)
+        if eligible:
+            for index, candle in enumerate(eligible):
+                close = candle.timestamp_close
+                at_close = by_close.get(close, [])
 
-            # Bootstrap-support exception (§C1).
-            if support_class is None:
-                if candidate_class in (
-                    SwingClassification.HH,
-                    SwingClassification.LH,
-                    SwingClassification.HL,
-                    SwingClassification.LL,
-                ):
-                    admitted.append(item)
-                    local_events.append(f"SWING_MEANINGFUL:{ts.isoformat()}")
-                    if item.swing.kind is SwingKind.HIGH:
-                        prior_admitted_high = item
-                    else:
-                        prior_admitted_low = item
-                else:
-                    # EQ candidate under bootstrap support -> U2a.
-                    unresolved.append(item)
+                # Invalidation is decided from state accumulated strictly
+                # before this close. Same-close confirmations are not visible.
+                regime, controlling, _, _ = self._episode_state(
+                    admitted, eligible[:index], []
+                )
+                invalidated = (
+                    regime is Regime.UPTREND
+                    and controlling is not None
+                    and controlling.kind is SwingKind.LOW
+                    and candle.close < controlling.price
+                ) or (
+                    regime is Regime.DOWNTREND
+                    and controlling is not None
+                    and controlling.kind is SwingKind.HIGH
+                    and candle.close > controlling.price
+                )
+
+                if invalidated:
                     local_events.append(
-                        f"SWING_CONFIRMED_UNRESOLVED:{ts.isoformat()}:bootstrap_equality"
+                        "UPTREND_INVALIDATED"
+                        if regime is Regime.UPTREND
+                        else "DOWNTREND_INVALIDATED"
                     )
-                continue
+                    # Amendment 08 §D: same-close confirmations are assigned
+                    # to the closing episode for audit only.
+                    assigned_at_close.extend(at_close)
+                    unresolved_at_close.extend(unresolved)
+                    episode_ledgers.append(freeze_episode())
 
-            # Classified support: apply EQ rule (§C2), directional admission
-            # (§C3), narrow exclusion (§C4), non-extending (§C5).
-            if candidate_class in (
-                SwingClassification.EQ_HIGH,
-                SwingClassification.EQ_LOW,
-            ) or support_class in (
-                SwingClassification.EQ_HIGH,
-                SwingClassification.EQ_LOW,
-            ):
-                unresolved.append(item)
-                local_events.append(
-                    f"SWING_CONFIRMED_UNRESOLVED:{ts.isoformat()}:eq_classified"
-                )
-                continue
+                    admitted = []
+                    unresolved = []
+                    excluded = []
+                    assigned_at_close = []
+                    unresolved_at_close = []
+                    classification_by_ts = {}
+                    seen_kinds = set()
+                    episode_start = close
+                    processed.update(
+                        (item.confirmed_at, item.swing.timestamp)
+                        for item in at_close
+                    )
+                    continue
 
-            pair = (candidate_class, support_class)
-            if pair in (
-                (SwingClassification.HH, SwingClassification.HL),
-                (SwingClassification.LH, SwingClassification.LL),
-                (SwingClassification.HL, SwingClassification.HH),
-                (SwingClassification.LL, SwingClassification.LH),
-            ):
-                admitted.append(item)
-                local_events.append(f"SWING_MEANINGFUL:{ts.isoformat()}")
-                if item.swing.kind is SwingKind.HIGH:
-                    prior_admitted_high = item
-                else:
-                    prior_admitted_low = item
-            elif pair in (
-                (SwingClassification.HH, SwingClassification.LL),
-                (SwingClassification.LL, SwingClassification.HH),
-            ):
-                excluded.append(item)
-                local_events.append(
-                    f"SWING_EXCLUDED:{ts.isoformat()}:non_extending_incompatible"
-                )
-            else:
-                unresolved.append(item)
-                local_events.append(
-                    f"SWING_CONFIRMED_UNRESOLVED:{ts.isoformat()}:conflict"
-                )
+                for item in at_close:
+                    processed.add((item.confirmed_at, item.swing.timestamp))
+                    had_unresolved = bool(unresolved)
+                    outcome, record, reconsideration_trigger, event = self._admit_one(
+                        item,
+                        admitted=admitted,
+                        seen_kinds=seen_kinds,
+                        existing_record=None,
+                        classification_by_ts=classification_by_ts,
+                    )
+                    apply_outcome(item, outcome, record)
+                    if event is not None:
+                        local_events.append(event)
+                    if outcome == "admitted" and had_unresolved and reconsideration_trigger:
+                        reconsider(item)
 
+        # F-6/F-9 admission-layer records are independently validated streams;
+        # they are replayed by their real confirmation timestamps.
+        unprocessed = [
+            item for item in confirmed
+            if (item.confirmed_at, item.swing.timestamp) not in processed
+        ]
+        unprocessed.sort(key=lambda item: (item.confirmed_at, item.swing.timestamp))
+        for item in unprocessed:
+            had_unresolved = bool(unresolved)
+            outcome, record, reconsideration_trigger, event = self._admit_one(
+                item,
+                admitted=admitted,
+                seen_kinds=seen_kinds,
+                existing_record=None,
+                classification_by_ts=classification_by_ts,
+            )
+            apply_outcome(item, outcome, record)
+            if event is not None:
+                local_events.append(event)
+            if outcome == "admitted" and had_unresolved and reconsideration_trigger:
+                reconsider(item)
+
+        active = freeze_episode()
+        episode_ledgers.append(active)
         ledger = _AdmissionLedger(
-            admitted=tuple(admitted),
-            unresolved=tuple(unresolved),
-            excluded=tuple(excluded),
-            classification=tuple(
-                sorted(classification_by_ts.values(), key=lambda r: r.swing_timestamp)
+            admitted=active.admitted,
+            unresolved=active.unresolved,
+            excluded=active.excluded,
+            classification=tuple(sorted(
+                (
+                    record
+                    for episode in episode_ledgers
+                    for record in episode.classification
+                ),
+                key=lambda record: record.swing_timestamp,
+            )),
+            episode_start=active.episode_start,
+            assigned_at_close=tuple(
+                item for episode in episode_ledgers for item in episode.assigned_at_close
             ),
-            episode_start=None,
+            unresolved_at_close=tuple(
+                item for episode in episode_ledgers for item in episode.unresolved_at_close
+            ),
+            episodes=tuple(episode_ledgers),
+            reconsideration_passes=tuple(
+                item for episode in episode_ledgers
+                for item in episode.reconsideration_passes
+            ),
         )
         return _AdmissionResult(ledger=ledger, events=tuple(local_events))
+
+    def _admit_one(
+        self,
+        item: _Confirmed,
+        *,
+        admitted: Sequence[_Confirmed],
+        seen_kinds: set[SwingKind],
+        existing_record: ClassificationRecord | None,
+        classification_by_ts: dict[datetime, ClassificationRecord],
+    ) -> tuple[str, ClassificationRecord | None, bool, str | None]:
+        """Evaluate one confirmed swing without mutating episode collections."""
+        kind = item.swing.kind
+        ts = item.swing.timestamp
+
+        if kind not in seen_kinds and not any(
+            prior.swing.kind is kind for prior in admitted
+        ):
+            record = ClassificationRecord(
+                swing_timestamp=ts,
+                swing_kind=kind,
+                swing_price=item.swing.price,
+                classification=None,
+                reference_timestamp=None,
+                is_bootstrap=True,
+                supporting_opposite_swing=None,
+            )
+            return "admitted", record, True, f"SWING_MEANINGFUL_PHASE1:{ts.isoformat()}"
+
+        same_kind = [
+            prior for prior in admitted
+            if prior.swing.kind is kind and prior.confirmed_at < item.confirmed_at
+        ]
+        if not same_kind:
+            record = ClassificationRecord(
+                swing_timestamp=ts,
+                swing_kind=kind,
+                swing_price=item.swing.price,
+                classification=None,
+                reference_timestamp=None,
+                is_bootstrap=False,
+                supporting_opposite_swing=None,
+            )
+            return (
+                "unresolved", record, False,
+                f"SWING_CONFIRMED_UNRESOLVED:{ts.isoformat()}:conflict",
+            )
+
+        reference = max(
+            same_kind, key=lambda prior: (prior.confirmed_at, prior.swing.timestamp)
+        )
+        if existing_record is not None and existing_record.classification is not None:
+            candidate_class = existing_record.classification
+            reference_timestamp = existing_record.reference_timestamp
+        else:
+            candidate_class = self._classify_swing(item, reference)
+            reference_timestamp = reference.swing.timestamp
+
+        support_candidates = [
+            prior for prior in admitted
+            if prior.swing.kind is not kind
+            and reference.confirmed_at < prior.confirmed_at < item.confirmed_at
+        ]
+        supporting = (
+            max(
+                support_candidates,
+                key=lambda prior: (prior.confirmed_at, prior.swing.timestamp),
+            )
+            if support_candidates else None
+        )
+        record = ClassificationRecord(
+            swing_timestamp=ts,
+            swing_kind=kind,
+            swing_price=item.swing.price,
+            classification=candidate_class,
+            reference_timestamp=reference_timestamp,
+            is_bootstrap=False,
+            supporting_opposite_swing=(
+                supporting.swing if supporting is not None else None
+            ),
+        )
+
+        if supporting is None:
+            return (
+                "unresolved", record, False,
+                f"SWING_CONFIRMED_UNRESOLVED:{ts.isoformat()}:incomplete",
+            )
+
+        support_record = classification_by_ts.get(supporting.swing.timestamp)
+        support_class = (
+            support_record.classification if support_record is not None else None
+        )
+        if support_class is None:
+            if candidate_class in (
+                SwingClassification.HH,
+                SwingClassification.LH,
+                SwingClassification.HL,
+                SwingClassification.LL,
+            ):
+                return "admitted", record, True, f"SWING_MEANINGFUL:{ts.isoformat()}"
+            return (
+                "unresolved", record, False,
+                f"SWING_CONFIRMED_UNRESOLVED:{ts.isoformat()}:bootstrap_equality",
+            )
+
+        if candidate_class in (
+            SwingClassification.EQ_HIGH, SwingClassification.EQ_LOW
+        ) or support_class in (
+            SwingClassification.EQ_HIGH, SwingClassification.EQ_LOW
+        ):
+            return (
+                "unresolved", record, False,
+                f"SWING_CONFIRMED_UNRESOLVED:{ts.isoformat()}:eq_classified",
+            )
+
+        pair = (candidate_class, support_class)
+        if pair in (
+            (SwingClassification.HH, SwingClassification.HL),
+            (SwingClassification.LH, SwingClassification.LL),
+            (SwingClassification.HL, SwingClassification.HH),
+            (SwingClassification.LL, SwingClassification.LH),
+        ):
+            return "admitted", record, True, f"SWING_MEANINGFUL:{ts.isoformat()}"
+        if pair in (
+            (SwingClassification.HH, SwingClassification.LL),
+            (SwingClassification.LL, SwingClassification.HH),
+        ):
+            return (
+                "excluded", record, False,
+                f"SWING_EXCLUDED:{ts.isoformat()}:non_extending_incompatible",
+            )
+        return (
+            "unresolved", record, False,
+            f"SWING_CONFIRMED_UNRESOLVED:{ts.isoformat()}:conflict",
+        )
+
+    def _classify_swing(
+        self, item: _Confirmed, reference: _Confirmed
+    ) -> SwingClassification:
+        if item.swing.kind is SwingKind.HIGH:
+            if self._overlap(item.zone, reference.zone):
+                return SwingClassification.EQ_HIGH
+            return (
+                SwingClassification.HH
+                if item.swing.price > reference.swing.price
+                else SwingClassification.LH
+            )
+        if self._overlap(item.zone, reference.zone):
+            return SwingClassification.EQ_LOW
+        return (
+            SwingClassification.HL
+            if item.swing.price > reference.swing.price
+            else SwingClassification.LL
+        )
+
+    def _episode_state(
+        self,
+        admitted: Sequence[_Confirmed],
+        candles: Sequence[MarketCandle],
+        events: list[str],
+    ) -> tuple[Regime, SwingPoint | None, PriceZone | None, PriceZone | None]:
+        """Classify one episode from admitted evidence only, without look-ahead."""
+        labels = self._relationship_labels(admitted)
+        highs = [item for item in admitted if item.swing.kind is SwingKind.HIGH]
+        lows = [item for item in admitted if item.swing.kind is SwingKind.LOW]
+        upper, lower = self._bounding_pair(highs, lows)
+
+        if upper is not None and lower is not None:
+            upper_reactions, lower_reactions = self._range_reactions(
+                admitted, upper, lower
+            )
+            if self._alternates(upper_reactions, lower_reactions):
+                breakout = (
+                    None
+                    if self._has_established_trend(labels)
+                    else self._range_breakout(candles, admitted, upper, lower)
+                )
+                if breakout is not None:
+                    return Regime.TRANSITION, None, upper, lower
+                if not self._has_established_trend(labels):
+                    return Regime.RANGE, None, upper, lower
+
+        up, up_control = self._trend_status("UP", admitted, labels)
+        if up:
+            return Regime.UPTREND, up_control, upper, lower
+        down, down_control = self._trend_status("DOWN", admitted, labels)
+        if down:
+            return Regime.DOWNTREND, down_control, upper, lower
+        return Regime.UNCLEAR, None, upper, lower
 
     @staticmethod
     def _overlap(a: PriceZone, b: PriceZone) -> bool:
@@ -403,7 +658,7 @@ class H1MarketStructureEngine(H1MarketStructurePort):
         labels: dict[datetime, str] = {}
         prior_high: _Confirmed | None = None
         prior_low: _Confirmed | None = None
-        for item in sorted(meaningful, key=lambda x: x.swing.timestamp):
+        for item in sorted(meaningful, key=lambda x: (x.confirmed_at, x.swing.timestamp)):
             if item.swing.kind is SwingKind.HIGH:
                 if prior_high is not None:
                     labels[item.swing.timestamp] = (
@@ -627,6 +882,7 @@ class H1MarketStructureEngine(H1MarketStructurePort):
         evaluated_at: datetime,
         classification_records: tuple[ClassificationRecord, ...] = (),
         confirmed_swings: tuple[SwingPoint, ...] = (),
+        excluded_swings: tuple[SwingPoint, ...] = (),
     ) -> MarketStructureState:
         return MarketStructureState(
             regime=regime,
@@ -640,6 +896,7 @@ class H1MarketStructureEngine(H1MarketStructurePort):
             evaluated_at=evaluated_at,
             classification_records=classification_records,
             confirmed_swings=confirmed_swings,
+            excluded_swings=excluded_swings,
         )
 
 
