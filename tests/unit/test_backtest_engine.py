@@ -1,4 +1,4 @@
-﻿"""MS-0.11 replay harness tests."""
+"""MS-0.11 replay harness tests."""
 
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -249,3 +249,29 @@ def test_result_is_reproducible():
         ).run(config=config(), candles=[candle(T0)])
     assert run() == run()
 
+
+
+def test_exit_evidence_prefers_m15_when_h1_and_m15_share_close_time():
+    from trading_system.domain import MarketCandle, Timeframe, Position
+    close = T0.replace(hour=8)
+    position = Position(position_id='P-1', decision_id='D-1', entry_execution_id='EX-1', symbol='EURUSD', direction=Direction.BUY, open_quantity=Decimal('1'), entry_execution_price=Decimal('1.1'), entry_execution_timestamp=T0)
+    h1 = MarketCandle(symbol='EURUSD', timeframe=Timeframe.H1, timestamp_open=close-timedelta(hours=1), timestamp_close=close, open=Decimal('1.1'), high=Decimal('1.12'), low=Decimal('1.08'), close=Decimal('1.1'))
+    m15 = candle(close, high='1.105', low='1.099')
+    assert BacktestEngine._position_candle(position, [h1, m15], close, ('H1','M15')) is m15
+
+
+def test_replay_preserves_wait_outcomes_in_result():
+    d = make_decision()
+    wait = ReplayDecision(d.candidate, DecisionResult('D-1', DecisionStatus.WAIT, ('RISK_PENDING',)), None, None, first_available_timestamp=T0)
+    engine = BacktestEngine(pipeline=FakePipeline(wait), entry_execution=FakeEntryExecution(), exit_manager=ExitManager(clock=lambda: T0), exit_execution=FakeExitExecution(), journal_factory=FakeJournalFactory(), analytics=FakeAnalytics())
+    result = engine.run(config=config(), candles=[candle(T0)])
+    assert result.wait_decisions == 1
+    assert len(result.decision_outcomes) == 1
+
+
+def test_first_availability_after_cutoff_is_reported_as_future_evidence():
+    d = make_decision()
+    late = ReplayDecision(d.candidate, d.decision, d.risk, d.governance, first_available_timestamp=T0 + timedelta(minutes=15))
+    violations = []
+    BacktestEngine._check_decision_cutoff(late, T0, violations)
+    assert len(violations) == 1 and violations[0].startswith('FUTURE_SIGNAL:D-1:')
