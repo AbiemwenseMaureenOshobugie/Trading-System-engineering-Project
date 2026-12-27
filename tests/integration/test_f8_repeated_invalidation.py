@@ -171,10 +171,39 @@ def test_f8_repeated_invalidation_pre_fix_characterization(capsys):
     }
     assert classified_timestamps == outcome_timestamps
 
+    replay = engine._replay(eligible=eligible, confirmed=confirmed)
+    assert len(replay.ledger.episodes) == 3
+    episode_a, episode_b, episode_c = replay.ledger.episodes
+    assert episode_a.episode_start is None
+    assert episode_b.episode_start == boundary_a
+    assert episode_c.episode_start == boundary_b
+
+    episode_b_admitted = list(episode_b.admitted)
+    episode_c_admitted = list(episode_c.admitted)
+    labels_b = engine._relationship_labels(episode_b_admitted)
+    labels_c = engine._relationship_labels(episode_c_admitted)
+    down_b, control_b = engine._trend_status("DOWN", episode_b_admitted, labels_b)
+    up_c, control_c = engine._trend_status("UP", episode_c_admitted, labels_c)
+    assert down_b is True and control_b is not None
+    assert up_c is True and control_c is not None
+    assert not (
+        {item.swing.timestamp for item in episode_a.admitted}
+        & {item.swing.timestamp for item in episode_b.admitted}
+    )
+    assert not (
+        {item.swing.timestamp for item in episode_b.admitted}
+        & {item.swing.timestamp for item in episode_c.admitted}
+    )
+
     state = engine.evaluate(
         candles=candles,
         evaluation_cutoff=candles[-1].timestamp_close,
     )
+    assert state.regime is Regime.UPTREND
+    assert state.controlling_level is not None
+    assert state.controlling_level.kind is SwingKind.LOW
+    assert state.controlling_level.timestamp == BASE + timedelta(hours=121)
+    assert state.controlling_level == control_c
 
     print("\nF-8 REPEATED INVALIDATION — PRE-FIX RUNTIME TRACE")
     print(
