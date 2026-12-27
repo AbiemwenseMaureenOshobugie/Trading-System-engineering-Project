@@ -477,3 +477,11 @@ BT-D04 permits the backtester to represent multiple positions. This is a replay 
 **Canonical status: FROZEN.**
 
 No implementation may introduce a new trading rule, authorization rule, or alternate domain semantics under the MS-0.11 backtest layer.
+
+
+## 13. Replay implementation clarifications
+
+- Daily replay counters reset before decisions on the first cutoff of each new UTC calendar date. The date is derived from the replay cutoff converted to UTC.
+- When multiple configured timeframes close at the same replay cutoff, exit evaluation uses the finest available configured timeframe (M15 before H1).
+- The typed replay result preserves emitted candidate outcomes, including WAIT, RISK_REJECTED, GOVERNANCE_BLOCKED, and VALID. Missing qualification context remains a WAIT outcome rather than being silently omitted.
+- A candidate's first-availability timestamp is the latest close timestamp among the historical candles referenced by its confirmation. The candidate must not be made available before that timestamp.

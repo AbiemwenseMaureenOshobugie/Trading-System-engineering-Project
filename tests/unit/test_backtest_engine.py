@@ -1,4 +1,4 @@
-﻿"""MS-0.11 replay harness tests."""
+"""MS-0.11 replay harness tests."""
 
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -249,3 +249,53 @@ def test_result_is_reproducible():
         ).run(config=config(), candles=[candle(T0)])
     assert run() == run()
 
+
+
+def test_exit_evidence_prefers_m15_when_h1_and_m15_share_close_time():
+    from trading_system.domain import MarketCandle, Timeframe, Position
+    close = T0.replace(hour=8)
+    position = Position(position_id='P-1', decision_id='D-1', entry_execution_id='EX-1', symbol='EURUSD', direction=Direction.BUY, open_quantity=Decimal('1'), entry_execution_price=Decimal('1.1'), entry_execution_timestamp=T0)
+    h1 = MarketCandle(symbol='EURUSD', timeframe=Timeframe.H1, timestamp_open=close-timedelta(hours=1), timestamp_close=close, open=Decimal('1.1'), high=Decimal('1.12'), low=Decimal('1.08'), close=Decimal('1.1'))
+    m15 = candle(close, high='1.105', low='1.099')
+    assert BacktestEngine._position_candle(position, [h1, m15], close, ('H1','M15')) is m15
+
+
+def test_replay_preserves_wait_outcomes_in_result():
+    d = make_decision()
+    wait = ReplayDecision(d.candidate, DecisionResult('D-1', DecisionStatus.WAIT, ('RISK_PENDING',)), None, None, first_available_timestamp=T0)
+    engine = BacktestEngine(pipeline=FakePipeline(wait), entry_execution=FakeEntryExecution(), exit_manager=ExitManager(clock=lambda: T0), exit_execution=FakeExitExecution(), journal_factory=FakeJournalFactory(), analytics=FakeAnalytics())
+    result = engine.run(config=config(), candles=[candle(T0)])
+    assert result.wait_decisions == 1
+    assert len(result.decision_outcomes) == 1
+
+
+def test_first_availability_after_cutoff_is_reported_as_future_evidence():
+    d = make_decision()
+    late = ReplayDecision(d.candidate, d.decision, d.risk, d.governance, first_available_timestamp=T0 + timedelta(minutes=15))
+    violations = []
+    BacktestEngine._check_decision_cutoff(late, T0, violations)
+    assert len(violations) == 1 and violations[0].startswith('FUTURE_SIGNAL:D-1:')
+
+
+def test_daily_counters_reset_on_utc_date_change_before_new_day_evaluation():
+    from dataclasses import replace
+    day1 = datetime(2026, 9, 1, 23, 45, tzinfo=UTC)
+    day1_later = datetime(2026, 9, 1, 23, 59, tzinfo=UTC)
+    day2 = datetime(2026, 9, 2, 0, 0, tzinfo=UTC)
+    first = make_decision(day1)
+    base = make_decision(day2)
+    candidate2 = replace(base.candidate, decision_id='D-2', setup_id='S-2')
+    risk2 = replace(base.risk, decision_id='D-2')
+    governance2 = replace(base.governance, decision_id='D-2')
+    decision2 = replace(base.decision, decision_id='D-2')
+    second = ReplayDecision(candidate2, decision2, risk2, governance2)
+    class Pipeline:
+        def __init__(self): self.snapshots = []
+        def evaluate(self, *, cutoff, candles, account):
+            self.snapshots.append((cutoff, account.daily_trade_count, account.daily_loss_count))
+            return (first,) if cutoff == day1 else (second,) if cutoff == day2 else ()
+    pipeline = Pipeline()
+    cfg = BacktestConfig(backtest_id='BT-DAY', strategy_versions=('TEST',), symbol_universe=('EURUSD',), timeframes=('M15',), historical_data_source='TEST', historical_data_version='1', start_timestamp=day1, end_timestamp=day2, initial_account_equity=Decimal('10000'), replay_mode='PAPER')
+    engine = BacktestEngine(pipeline=pipeline, entry_execution=FakeEntryExecution(), exit_manager=ExitManager(clock=lambda: day2), exit_execution=FakeExitExecution(), journal_factory=FakeJournalFactory(), analytics=FakeAnalytics())
+    engine.run(config=cfg, candles=[candle(day1), candle(day1_later), candle(day2)])
+    assert pipeline.snapshots == [(day1, 0, 0), (day1_later, 1, 0), (day2, 0, 0)]
