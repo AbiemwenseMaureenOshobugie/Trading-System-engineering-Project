@@ -25,7 +25,23 @@ def test_report_h1_history_window_diagnostics():
     reports = []
     for size in sizes:
         window = candles[-size:]
+        breakout_calls = []
+        original_breakout = engine._range_breakout
+        original_episode_state = engine._episode_state
+        episode_states = []
+        def capture_breakout(candles_arg, meaningful, upper, lower):
+            result = original_breakout(candles_arg, meaningful, upper, lower)
+            breakout_calls.append(result)
+            return result
+        def capture_episode_state(meaningful, candles_arg, events):
+            result = original_episode_state(meaningful, candles_arg, events)
+            episode_states.append(result[0].value)
+            return result
+        engine._range_breakout = capture_breakout
+        engine._episode_state = capture_episode_state
         state = engine.evaluate(candles=window, evaluation_cutoff=end)
+        engine._range_breakout = original_breakout
+        engine._episode_state = original_episode_state
         labels = {}
         for record in state.classification_records:
             label = record.classification.value if record.classification is not None else "BOOTSTRAP_OR_UNCLASSIFIED"
@@ -35,6 +51,9 @@ def test_report_h1_history_window_diagnostics():
             "first_open": window[0].timestamp_open.isoformat(),
             "last_close": window[-1].timestamp_close.isoformat(),
             "regime": state.regime.value,
+            "final_episode_state_before_transition_override": episode_states[-1] if episode_states else None,
+            "range_breakout_results": [x for x in breakout_calls if x is not None],
+            "range_breakout_checks": len(breakout_calls),
             "meaningful_highs": len(state.meaningful_highs),
             "meaningful_lows": len(state.meaningful_lows),
             "confirmed_swings": len(state.confirmed_swings),
