@@ -180,12 +180,60 @@ def test_f7_complete_episode_b_pre_fix_contamination_and_downtrend(capsys):
     assert down is False
     assert down_control is None
 
+    # Post-fix replay closes Episode A at B and independently bootstraps
+    # Episode B. Its two later LH and two later LL relationships establish the
+    # replacement DOWNTREND without using Episode A references or support.
+    replay = engine._replay(eligible=eligible, confirmed=confirmed)
+    assert len(replay.ledger.episodes) == 2
+    episode_a, episode_b = replay.ledger.episodes
+    assert episode_a.episode_start is None
+    assert episode_b.episode_start == boundary
+    episode_b_admitted = {
+        item.swing.timestamp: item for item in episode_b.admitted
+    }
+    assert {
+        first_b_high.swing.timestamp,
+        first_b_low.swing.timestamp,
+        second_b_high.swing.timestamp,
+        third_b_high.swing.timestamp,
+        second_b_low.swing.timestamp,
+        third_b_low.swing.timestamp,
+    }.issubset(episode_b_admitted)
+    assert episode_b.unresolved == ()
+    assert episode_b.excluded == ()
+
+    post_records = {
+        record.swing_timestamp: record for record in replay.ledger.classification
+    }
+    assert post_records[first_b_high.swing.timestamp].is_bootstrap is True
+    assert post_records[first_b_high.swing.timestamp].classification is None
+    assert post_records[first_b_low.swing.timestamp].is_bootstrap is True
+    assert post_records[first_b_low.swing.timestamp].classification is None
+    assert post_records[second_b_high.swing.timestamp].classification is SwingClassification.LH
+    assert post_records[second_b_low.swing.timestamp].classification is SwingClassification.LL
+    assert post_records[third_b_high.swing.timestamp].classification is SwingClassification.LH
+    assert post_records[third_b_low.swing.timestamp].classification is SwingClassification.LL
+
     state = engine.evaluate(
         candles=candles,
         evaluation_cutoff=candles[-1].timestamp_close,
     )
-    assert state.regime is Regime.TRANSITION
-    assert state.controlling_level is None
+    assert state.regime is Regime.DOWNTREND
+    assert state.controlling_level is not None
+    assert state.controlling_level.kind is SwingKind.HIGH
+    assert state.controlling_level.timestamp == third_b_high.swing.timestamp
+    assert state.controlling_level.price == Decimal("1.10010")
+    assert {item.timestamp for item in state.meaningful_highs} == {
+        first_b_high.swing.timestamp,
+        second_b_high.swing.timestamp,
+        third_b_high.swing.timestamp,
+    }
+    assert {item.timestamp for item in state.meaningful_lows} == {
+        first_b_low.swing.timestamp,
+        second_b_low.swing.timestamp,
+        third_b_low.swing.timestamp,
+    }
+    assert "DOWNTREND_INVALIDATED" not in state.structural_events
 
     print("\nF-7 COMPLETE EPISODE B — PRE-FIX RUNTIME TRACE")
     print("Episode A controlling HL:", up_control.timestamp.isoformat(), up_control.price)
