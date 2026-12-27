@@ -6,23 +6,13 @@ from decimal import Decimal
 from typing import Optional
 
 from trading_system.domain import (
-    DecisionCandidate,
-    DecisionResult,
-    ExecutionRecord,
-    ExitExecutionRecord,
-    KeyLevel,
-    PerformanceSnapshot,
-    Position,
-    RiskResult,
-    GovernanceResult,
-    TradeJournalEntry,
+    DecisionCandidate, DecisionResult, ExecutionRecord, ExitExecutionRecord,
+    PerformanceSnapshot, Position, RiskResult, GovernanceResult, TradeJournalEntry,
 )
 
 
 @dataclass(frozen=True, slots=True)
 class BacktestConfig:
-    """Immutable configuration identifying one deterministic replay."""
-
     backtest_id: str
     strategy_versions: tuple[str, ...]
     symbol_universe: tuple[str, ...]
@@ -45,18 +35,17 @@ class BacktestConfig:
 
 @dataclass(frozen=True, slots=True)
 class ReplayDecision:
-    """One already-evaluated ASTER decision at a historical cutoff."""
+    """One candidate outcome; risk/governance may be absent when not evaluated."""
 
     candidate: DecisionCandidate
     decision: DecisionResult
-    risk: RiskResult
-    governance: GovernanceResult
+    risk: Optional[RiskResult]
+    governance: Optional[GovernanceResult]
+    first_available_timestamp: Optional[datetime] = None
 
 
 @dataclass(frozen=True, slots=True)
 class ReplayAccountSnapshot:
-    """Replay state exposed to the existing ASTER pipeline."""
-
     account_equity: Decimal
     realized_pnl: Decimal
     open_positions: tuple[Position, ...]
@@ -68,8 +57,6 @@ class ReplayAccountSnapshot:
 
 @dataclass(frozen=True, slots=True)
 class BacktestResult:
-    """Deterministic, auditable result of one historical replay."""
-
     backtest_id: str
     backtest_version: str
     strategy_versions: tuple[str, ...]
@@ -99,3 +86,4 @@ class BacktestResult:
     ambiguous_executions: int
     future_data_violations: tuple[str, ...]
     ordering_violations: tuple[str, ...]
+    decision_outcomes: tuple[ReplayDecision, ...] = ()
