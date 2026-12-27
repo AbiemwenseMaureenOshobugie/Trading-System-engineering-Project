@@ -129,10 +129,16 @@ def test_f1_pre_fix_end_to_end_invalidation_trace(capsys):
         if backbone[41].timestamp_close < candle.timestamp_close < boundary
     )
 
-    # The public end-to-end evaluation must expose the same pre-fix invalidation.
+    # Post-fix replay checks invalidation at B using the pre-close episode
+    # state. L_new is not confirmed until after B, so it cannot replace L5
+    # before the boundary decision. It is admitted later in the same episode.
     state = engine.evaluate(candles=candles, evaluation_cutoff=candles[-1].timestamp_close)
-    assert state.regime is Regime.TRANSITION
-    assert "UPTREND_INVALIDATED" in state.structural_events
+    assert state.regime is Regime.UPTREND
+    assert state.controlling_level is not None
+    assert state.controlling_level.kind is SwingKind.LOW
+    assert state.controlling_level.timestamp == l_new
+    assert state.controlling_level.price == Decimal("1.09960")
+    assert "UPTREND_INVALIDATED" not in state.structural_events
 
     print("\nF-1 PRE-FIX RUNTIME TRACE")
     print("confirmed:", [
