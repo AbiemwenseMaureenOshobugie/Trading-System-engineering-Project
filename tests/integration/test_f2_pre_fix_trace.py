@@ -136,10 +136,16 @@ def test_f2_pre_fix_end_to_end_invalidation_trace(capsys):
     )
     assert first_invalidation == boundary
 
-    # The public end-to-end evaluation must expose the same pre-fix invalidation.
+    # Post-fix replay checks B before admitting H_new, whose confirmation is
+    # later than B. H8 therefore remains controlling at B; H_new is processed
+    # only after the boundary close and becomes the later controlling LH.
     state = engine.evaluate(candles=candles, evaluation_cutoff=candles[-1].timestamp_close)
-    assert state.regime is Regime.TRANSITION
-    assert "DOWNTREND_INVALIDATED" in state.structural_events
+    assert state.regime is Regime.DOWNTREND
+    assert state.controlling_level is not None
+    assert state.controlling_level.kind is SwingKind.HIGH
+    assert state.controlling_level.timestamp == h_new
+    assert state.controlling_level.price == Decimal("1.099000")
+    assert "DOWNTREND_INVALIDATED" not in state.structural_events
 
     print("\nF-2 PRE-FIX RUNTIME TRACE")
     print("confirmed:", [

@@ -129,6 +129,7 @@ class MarketStructureState:
     evaluated_at: datetime
     classification_records: tuple[ClassificationRecord, ...] = ()
     confirmed_swings: tuple[SwingPoint, ...] = ()
+    excluded_swings: tuple[SwingPoint, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

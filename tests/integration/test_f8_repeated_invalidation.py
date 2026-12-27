@@ -12,7 +12,13 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from trading_system.domain import MarketCandle, Regime, SwingKind, Timeframe
+from trading_system.domain import (
+    MarketCandle,
+    Regime,
+    SwingClassification,
+    SwingKind,
+    Timeframe,
+)
 from trading_system.strategy.market_structure import H1MarketStructureEngine
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
@@ -171,10 +177,110 @@ def test_f8_repeated_invalidation_pre_fix_characterization(capsys):
     }
     assert classified_timestamps == outcome_timestamps
 
+    replay = engine._replay(eligible=eligible, confirmed=confirmed)
+    assert len(replay.ledger.episodes) == 3
+    episode_a, episode_b, episode_c = replay.ledger.episodes
+    assert episode_a.episode_start is None
+    assert episode_b.episode_start == boundary_a
+    assert episode_c.episode_start == boundary_b
+
+    episode_b_admitted = list(episode_b.admitted)
+    episode_c_admitted = list(episode_c.admitted)
+    labels_b = engine._relationship_labels(episode_b_admitted)
+    labels_c = engine._relationship_labels(episode_c_admitted)
+    down_b, control_b = engine._trend_status("DOWN", episode_b_admitted, labels_b)
+    up_c, control_c = engine._trend_status("UP", episode_c_admitted, labels_c)
+    assert down_b is True and control_b is not None
+    if not up_c or control_c is None:
+        with capsys.disabled():
+            print("\\nF-8 POST-FIX EPISODE C ADMISSION TRACE")
+            for item in episode_c.admitted:
+                print("ADMITTED", item.swing.kind.value, item.swing.timestamp.isoformat(), item.swing.price, "confirmed_at", item.confirmed_at.isoformat())
+            for item in episode_c.unresolved:
+                print("UNRESOLVED", item.swing.kind.value, item.swing.timestamp.isoformat(), item.swing.price, "confirmed_at", item.confirmed_at.isoformat())
+            for item in episode_c.excluded:
+                print("EXCLUDED", item.swing.kind.value, item.swing.timestamp.isoformat(), item.swing.price, "confirmed_at", item.confirmed_at.isoformat())
+            for record in episode_c.classification:
+                print("CLASSIFICATION", record.swing_timestamp.isoformat(), record.swing_kind.value, None if record.classification is None else record.classification.value, "reference", record.reference_timestamp, "support", record.supporting_opposite_swing)
+    assert up_c is True and control_c is not None, {
+        "episode_c_admitted": [
+            (
+                item.swing.kind.value,
+                item.swing.timestamp.isoformat(),
+                str(item.swing.price),
+                item.confirmed_at.isoformat(),
+            )
+            for item in episode_c.admitted
+        ],
+        "episode_c_unresolved": [
+            (
+                item.swing.kind.value,
+                item.swing.timestamp.isoformat(),
+                str(item.swing.price),
+                item.confirmed_at.isoformat(),
+            )
+            for item in episode_c.unresolved
+        ],
+        "episode_c_excluded": [
+            (
+                item.swing.kind.value,
+                item.swing.timestamp.isoformat(),
+                str(item.swing.price),
+                item.confirmed_at.isoformat(),
+            )
+            for item in episode_c.excluded
+        ],
+        "episode_c_classification": [
+            (
+                record.swing_timestamp.isoformat(),
+                record.swing_kind.value,
+                None if record.classification is None else record.classification.value,
+                None if record.reference_timestamp is None else record.reference_timestamp.isoformat(),
+                None if record.supporting_opposite_swing is None else record.supporting_opposite_swing.timestamp.isoformat(),
+            )
+            for record in episode_c.classification
+        ],
+    }
+    assert not (
+        {item.swing.timestamp for item in episode_a.admitted}
+        & {item.swing.timestamp for item in episode_b.admitted}
+    )
+    assert not (
+        {item.swing.timestamp for item in episode_b.admitted}
+        & {item.swing.timestamp for item in episode_c.admitted}
+    )
+
     state = engine.evaluate(
         candles=candles,
         evaluation_cutoff=candles[-1].timestamp_close,
     )
+    assert state.regime is Regime.UPTREND
+
+    # The public pre-fix whole-history path retains t109 as its controlling
+    # LOW. The actual immutable ClassificationRecords explain why t121 does
+    # not replace it: t109 is HL, while the overlapping t121 zone is EQ_LOW.
+    classification_by_timestamp = {
+        record.swing_timestamp: record
+        for record in state.classification_records
+    }
+    t109 = BASE + timedelta(hours=109)
+    t121 = BASE + timedelta(hours=121)
+
+    assert t109 in classification_by_timestamp
+    assert (
+        classification_by_timestamp[t109].classification
+        is SwingClassification.HL
+    )
+    assert t121 in classification_by_timestamp
+    assert (
+        classification_by_timestamp[t121].classification
+        is SwingClassification.EQ_LOW
+    )
+
+    assert state.controlling_level is not None
+    assert state.controlling_level.kind is SwingKind.LOW
+    assert state.controlling_level.timestamp == t109
+    assert state.controlling_level.price == Decimal("1.0950")
 
     print("\nF-8 REPEATED INVALIDATION — PRE-FIX RUNTIME TRACE")
     print(

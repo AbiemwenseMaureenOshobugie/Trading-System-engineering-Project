@@ -143,7 +143,17 @@ def test_f10_pre_fix_unresolved_swing_at_episode_close(capsys):
     )
     assert first_invalidation == boundary
 
-    # Public evaluation still exposes the pre-fix whole-history outcome.
+    # Post-fix replay preserves the unresolved HIGH in Episode A's terminal
+    # snapshot and does not carry it into Episode B.
+    replay = engine._replay(eligible=eligible, confirmed=confirmed)
+    assert len(replay.ledger.episodes) == 2
+    episode_a, episode_b = replay.ledger.episodes
+    assert episode_a.episode_start is None
+    assert episode_a.unresolved_at_close
+    assert any(item.swing.timestamp == target_origin for item in episode_a.unresolved_at_close)
+    assert all(item.swing.timestamp != target_origin for item in episode_b.unresolved)
+    assert episode_b.episode_start == boundary
+
     state = engine.evaluate(candles=candles, evaluation_cutoff=boundary)
     assert state.regime is Regime.TRANSITION
     assert "UPTREND_INVALIDATED" in state.structural_events
