@@ -264,6 +264,8 @@ class H1MarketStructureEngine(H1MarketStructurePort):
         reconsideration_passes: list[_ReconsiderationPass] = []
         local_events: list[str] = []
         processed: set[tuple[datetime, datetime]] = set()
+        current_regime = Regime.UNCLEAR
+        current_controlling: SwingPoint | None = None
 
         by_close: dict[datetime, list[_Confirmed]] = {}
         for item in confirmed:
@@ -354,9 +356,8 @@ class H1MarketStructureEngine(H1MarketStructurePort):
 
                 # Invalidation is decided from state accumulated strictly
                 # before this close. Same-close confirmations are not visible.
-                regime, controlling, _, _ = self._episode_state(
-                    admitted, eligible[:index], []
-                )
+                regime = current_regime
+                controlling = current_controlling
                 invalidated = (
                     regime is Regime.UPTREND
                     and controlling is not None
@@ -389,6 +390,8 @@ class H1MarketStructureEngine(H1MarketStructurePort):
                     classification_by_ts = {}
                     seen_kinds = set()
                     reconsideration_passes = []
+                    current_regime = Regime.UNCLEAR
+                    current_controlling = None
                     episode_start = close
                     processed.update(
                         (item.confirmed_at, item.swing.timestamp)
@@ -411,6 +414,11 @@ class H1MarketStructureEngine(H1MarketStructurePort):
                         local_events.append(event)
                     if outcome == "admitted" and had_unresolved and reconsideration_trigger:
                         reconsider(item)
+
+                if at_close:
+                    current_regime, current_controlling, _, _ = self._episode_state(
+                        admitted, eligible[:index + 1], []
+                    )
 
         # F-6/F-9 admission-layer records are independently validated streams;
         # they are replayed by their real confirmation timestamps.
