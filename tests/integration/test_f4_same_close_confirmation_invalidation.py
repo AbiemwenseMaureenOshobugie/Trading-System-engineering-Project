@@ -100,6 +100,17 @@ def test_f4_same_close_confirmation_is_not_used_for_invalidation(capsys):
     assert boundary_candle.close < Decimal("1.09940")
     assert first_invalidation == first_invalidation_without == boundary
 
+    replay = engine._replay(eligible=eligible, confirmed=confirmed)
+    assert len(replay.ledger.episodes) == 2
+    closing_episode, replacement_episode = replay.ledger.episodes
+    assert h_new in closing_episode.assigned_at_close
+    assert h_new not in closing_episode.admitted
+    assert h_new not in closing_episode.unresolved
+    assert h_new not in closing_episode.excluded
+    assert h_new not in replacement_episode.admitted
+    assert h_new not in replacement_episode.unresolved
+    assert h_new not in replacement_episode.excluded
+
     state = engine.evaluate(candles=candles, evaluation_cutoff=boundary)
     assert state.regime is Regime.TRANSITION
     assert "UPTREND_INVALIDATED" in state.structural_events
