@@ -12,7 +12,13 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from trading_system.domain import MarketCandle, Regime, SwingKind, Timeframe
+from trading_system.domain import (
+    MarketCandle,
+    Regime,
+    SwingClassification,
+    SwingKind,
+    Timeframe,
+)
 from trading_system.strategy.market_structure import H1MarketStructureEngine
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
@@ -249,10 +255,32 @@ def test_f8_repeated_invalidation_pre_fix_characterization(capsys):
         evaluation_cutoff=candles[-1].timestamp_close,
     )
     assert state.regime is Regime.UPTREND
+
+    # The public pre-fix whole-history path retains t109 as its controlling
+    # LOW. The actual immutable ClassificationRecords explain why t121 does
+    # not replace it: t109 is HL, while the overlapping t121 zone is EQ_LOW.
+    classification_by_timestamp = {
+        record.swing_timestamp: record
+        for record in state.classification_records
+    }
+    t109 = BASE + timedelta(hours=109)
+    t121 = BASE + timedelta(hours=121)
+
+    assert t109 in classification_by_timestamp
+    assert (
+        classification_by_timestamp[t109].classification
+        is SwingClassification.HL
+    )
+    assert t121 in classification_by_timestamp
+    assert (
+        classification_by_timestamp[t121].classification
+        is SwingClassification.EQ_LOW
+    )
+
     assert state.controlling_level is not None
     assert state.controlling_level.kind is SwingKind.LOW
-    assert state.controlling_level.timestamp == BASE + timedelta(hours=121)
-    assert state.controlling_level == control_c
+    assert state.controlling_level.timestamp == t109
+    assert state.controlling_level.price == Decimal("1.0950")
 
     print("\nF-8 REPEATED INVALIDATION — PRE-FIX RUNTIME TRACE")
     print(
