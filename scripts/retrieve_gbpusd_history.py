@@ -97,7 +97,7 @@ class Client:
                 raise RetrievalError(f"Twelve Data request failed: {exc}") from exc
             if payload.get("status") == "error":
                 msg = str(payload.get("message", "provider error"))
-                if ("rate limit" in msg.lower() or "quota" in msg.lower()) and attempt < 8:
+                if (str(payload.get("code", "")) == "429" or "rate limit" in msg.lower() or "quota" in msg.lower()) and attempt < 8:
                     self.sleep(self.pace*(attempt+1)); continue
                 raise RetrievalError(f"Twelve Data error ({interval}, {start.date()}): {msg}")
             values = payload.get("values")
