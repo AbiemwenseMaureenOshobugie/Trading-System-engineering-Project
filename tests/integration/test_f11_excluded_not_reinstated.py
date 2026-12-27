@@ -87,6 +87,14 @@ def test_f11_excluded_swing_is_not_reinstated(capsys):
     excluded = excluded_by_ts[excluded_origin]
     unresolved = unresolved_by_ts[unresolved_origin]
     later_evidence = confirmed_by_origin[later_evidence_origin]
+    if new_admitted_origin not in admitted_by_ts:
+        print("F11_DIAGNOSTIC confirmed:", [(x.swing.kind.value, x.swing.timestamp.hour, str(x.swing.price), x.confirmed_at.hour) for x in confirmed])
+        print("F11_DIAGNOSTIC admitted:", [(x.swing.kind.value, x.swing.timestamp.hour, str(x.swing.price)) for x in admission.ledger.admitted])
+        print("F11_DIAGNOSTIC unresolved:", [(x.swing.kind.value, x.swing.timestamp.hour, str(x.swing.price)) for x in admission.ledger.unresolved])
+        print("F11_DIAGNOSTIC excluded:", [(x.swing.kind.value, x.swing.timestamp.hour, str(x.swing.price)) for x in admission.ledger.excluded])
+        print("F11_DIAGNOSTIC candidates:", candidate_events)
+        print("F11_DIAGNOSTIC confirmations:", confirmation_events)
+        print("F11_DIAGNOSTIC admissions:", admission.events)
     assert new_admitted_origin in admitted_by_ts, {
         "confirmed": [
             (x.swing.kind.value, x.swing.timestamp.isoformat(), str(x.swing.price), x.confirmed_at.isoformat())
