@@ -194,6 +194,29 @@ def test_f11_excluded_swing_is_not_reinstated(capsys):
         for item in admission.ledger.admitted
     ) == 0
 
+    # Post-fix: the newly admitted LOW triggers one explicit pass over the
+    # unresolved HIGH. Excluded LOWs are not members of that pass and remain
+    # excluded; no excluded swing is reinstated.
+    passes = admission.ledger.reconsideration_passes
+    assert any(
+        item.trigger_timestamp == supporting_low_confirmed.confirmed_at
+        and unresolved_origin in item.reprocessed_timestamps
+        for item in passes
+    )
+    assert excluded_origin in excluded_by_ts
+    assert later_evidence_origin in excluded_by_ts
+    assert excluded_origin not in admitted_by_ts
+    assert later_evidence_origin not in admitted_by_ts
+    assert all(
+        excluded_origin not in item.reprocessed_timestamps
+        and later_evidence_origin not in item.reprocessed_timestamps
+        for item in passes
+    )
+    assert any(
+        event.startswith("ADMISSION_RECONSIDERATION_PASS:")
+        for event in admission.events
+    )
+
     boundary_candle = candles[49]
     assert boundary_candle.timestamp_close == boundary
     assert boundary_candle.close == Decimal("1.09920")
