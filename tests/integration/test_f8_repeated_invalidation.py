@@ -185,7 +185,45 @@ def test_f8_repeated_invalidation_pre_fix_characterization(capsys):
     down_b, control_b = engine._trend_status("DOWN", episode_b_admitted, labels_b)
     up_c, control_c = engine._trend_status("UP", episode_c_admitted, labels_c)
     assert down_b is True and control_b is not None
-    assert up_c is True and control_c is not None
+    assert up_c is True and control_c is not None, {
+        "episode_c_admitted": [
+            (
+                item.swing.kind.value,
+                item.swing.timestamp.isoformat(),
+                str(item.swing.price),
+                item.confirmed_at.isoformat(),
+            )
+            for item in episode_c.admitted
+        ],
+        "episode_c_unresolved": [
+            (
+                item.swing.kind.value,
+                item.swing.timestamp.isoformat(),
+                str(item.swing.price),
+                item.confirmed_at.isoformat(),
+            )
+            for item in episode_c.unresolved
+        ],
+        "episode_c_excluded": [
+            (
+                item.swing.kind.value,
+                item.swing.timestamp.isoformat(),
+                str(item.swing.price),
+                item.confirmed_at.isoformat(),
+            )
+            for item in episode_c.excluded
+        ],
+        "episode_c_classification": [
+            (
+                record.swing_timestamp.isoformat(),
+                record.swing_kind.value,
+                None if record.classification is None else record.classification.value,
+                None if record.reference_timestamp is None else record.reference_timestamp.isoformat(),
+                None if record.supporting_opposite_swing is None else record.supporting_opposite_swing.timestamp.isoformat(),
+            )
+            for record in episode_c.classification
+        ],
+    }
     assert not (
         {item.swing.timestamp for item in episode_a.admitted}
         & {item.swing.timestamp for item in episode_b.admitted}
