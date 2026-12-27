@@ -23,7 +23,7 @@ def test_ohlc_validation():
         m.parse_candle({"datetime":"2026-01-05 10:00","open":"1.3","high":"1.2","low":"1.1","close":"1.31"})
 
 def test_weekend_is_expected():
-    r=m.gaps_for([candle("2026-01-02 20:00"),candle("2026-01-04 22:00")],60)
+    r=m.gaps_for([candle("2026-01-02 20:00"),candle("2026-01-04 21:00")],60)
     assert r["counts_by_reason"]["weekend"]==1
 
 def test_weekday_gap_is_flagged():
