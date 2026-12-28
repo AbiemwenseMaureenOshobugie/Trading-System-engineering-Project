@@ -177,7 +177,7 @@ def _is_weekend_closure(prev: datetime, cur: datetime) -> bool:
 def _write_csv(rows: list[tuple], path: Path) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as fh:
-        writer = csv.writer(fh, delimiter="\\t", lineterminator="\\n")
+        writer = csv.writer(fh, delimiter=chr(9), lineterminator=chr(10))
         writer.writerows(rows)
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
