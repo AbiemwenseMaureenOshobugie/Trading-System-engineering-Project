@@ -160,7 +160,7 @@ def test_write_csv_matches_headerless_tab_separated_format(tmp_path):
     digest = retrieval._write_csv(rows, output)
 
     assert output.read_text(encoding="utf-8") == (
-        "2020-01-01 00:00\\t1.1\\t1.2\\t1.0\\t1.15\\t10\\n"
+        "2020-01-01 00:00" + chr(9) + "1.1" + chr(9) + "1.2" + chr(9) + "1.0" + chr(9) + "1.15" + chr(9) + "10" + chr(10)
     )
     assert len(digest) == 64
 
