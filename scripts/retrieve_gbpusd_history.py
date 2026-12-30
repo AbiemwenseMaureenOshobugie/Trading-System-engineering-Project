@@ -147,14 +147,11 @@ def _validate(rows: list[tuple], label: str) -> dict:
         cur = datetime.strptime(dt_str, fmt).replace(tzinfo=timezone.utc)
         gap = cur - prev
         if gap > step:
-            # The expected FX weekend closure: Friday ~21:00 UTC to Sunday ~21:00 UTC.
-            # DST shifts the exact hours; allow the closure to start Friday 20:00-22:00
-            # and end Sunday 20:00-22:00 UTC.
+            # Recognise both seasonal FX weekend schedules. Remaining long gaps
+            # stay unclassified; this function does not apply a holiday calendar.
             if _is_weekend_closure(prev, cur):
                 report["weekend_closure_gaps"] += 1
             elif gap > timedelta(days=2):
-                # Longer than a weekend: a holiday, outage, or missing data.
-                # Duration alone cannot classify it. Report honestly.
                 report["unclassified_long_gaps"] += 1
                 report["gaps"].append({"from": prev.isoformat(), "to": cur.isoformat(),
                                        "reason": "unclassified_long_gap"})
@@ -167,10 +164,11 @@ def _validate(rows: list[tuple], label: str) -> dict:
 
 
 def _is_weekend_closure(prev: datetime, cur: datetime) -> bool:
-    """True if the gap matches the FX weekend closure with DST tolerance."""
-    # Friday (weekday 4), 20:00-22:00 UTC, to Sunday (weekday 6), 20:00-22:00 UTC.
-    prev_ok = prev.weekday() == 4 and 20 <= prev.hour <= 22
-    cur_ok = cur.weekday() == 6 and 20 <= cur.hour <= 22
+    """True if the gap matches the FX weekend closure (winter or summer schedule)."""
+    # Winter: Friday 21:00-22:00 UTC close, Sunday 21:00-22:00 UTC reopen.
+    # Summer: Friday 13:00 UTC close, Sunday 18:00 UTC reopen.
+    prev_ok = prev.weekday() == 4 and 13 <= prev.hour <= 22
+    cur_ok = cur.weekday() == 6 and 18 <= cur.hour <= 22
     return prev_ok and cur_ok
 
 

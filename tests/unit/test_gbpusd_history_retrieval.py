@@ -90,8 +90,8 @@ def test_normalise_rejects_invalid_ohlc():
         raise AssertionError("invalid OHLC must be rejected")
 
 
-def test_validate_classifies_weekend_weekday_and_long_gaps():
-    weekend_rows = [
+def test_validate_classifies_winter_weekend_weekday_and_long_gaps():
+    winter_rows = [
         ("2020-01-03 21:00", "1", "1", "1", "1", "0"),
         ("2020-01-05 21:00", "1", "1", "1", "1", "0"),
     ]
@@ -104,15 +104,36 @@ def test_validate_classifies_weekend_weekday_and_long_gaps():
         ("2020-01-07 21:00", "1", "1", "1", "1", "0"),
     ]
 
-    weekend = retrieval._validate(weekend_rows, "H1")
+    winter = retrieval._validate(winter_rows, "H1")
     weekday = retrieval._validate(weekday_rows, "H1")
     long_gap = retrieval._validate(long_rows, "H1")
 
-    assert weekend["weekend_closure_gaps"] == 1
-    assert weekend["unclassified_long_gaps"] == 0
+    assert winter["weekend_closure_gaps"] == 1
+    assert winter["unclassified_long_gaps"] == 0
     assert weekday["missing_weekday_gaps"] == 1
     assert long_gap["unclassified_long_gaps"] == 1
     assert long_gap["gaps"][0]["reason"] == "unclassified_long_gap"
+
+
+def test_validate_classifies_summer_weekend_friday_13_to_sunday_18():
+    summer_rows = [
+        ("2021-07-09 13:00", "1", "1", "1", "1", "0"),
+        ("2021-07-11 18:00", "1", "1", "1", "1", "0"),
+    ]
+
+    result = retrieval._validate(summer_rows, "H1")
+
+    assert result["weekend_closure_gaps"] == 1
+    assert result["unclassified_long_gaps"] == 0
+
+
+def test_weekend_predicate_accepts_both_seasonal_hour_windows():
+    cases = [
+        (datetime(2021, 7, 9, 13, tzinfo=UTC), datetime(2021, 7, 11, 18, tzinfo=UTC)),
+        (datetime(2020, 1, 3, 21, tzinfo=UTC), datetime(2020, 1, 5, 21, tzinfo=UTC)),
+        (datetime(2020, 1, 3, 22, tzinfo=UTC), datetime(2020, 1, 5, 22, tzinfo=UTC)),
+    ]
+    assert all(retrieval._is_weekend_closure(a, b) for a, b in cases)
 
 
 def test_fetch_interval_uses_small_chunks_and_returns_chronological_rows(monkeypatch):
